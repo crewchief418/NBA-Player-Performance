@@ -175,7 +175,7 @@ export async function GET() {
       JOIN model_versions mv ON mv.id=p.model_version_id
       WHERE mv.model_key='courtside_player_performance' AND pg.prop_line_id IS NULL
       ORDER BY g.game_date DESC,pl.full_name,pm.market_key
-      LIMIT 100
+      LIMIT 2500
     `);
     return NextResponse.json({
       model:{name:"COURTSIDE performance model",version:"2.0.0"},
