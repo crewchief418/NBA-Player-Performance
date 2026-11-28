@@ -1,5 +1,31 @@
 import { NextRequest, NextResponse } from "next/server";
 
+// Provider feeds do not always use the same abbreviations as the app's saved team directory.
+// Normalize every known current/legacy alias at the boundary before matching or displaying games.
+const TEAM_ABBREVIATION_ALIASES: Record<string, string> = {
+  // Current ESPN/NBA aliases used by feeds versus the app's canonical team codes.
+  PHX: "PHO", PHO: "PHO",
+  GS: "GSW", GSW: "GSW",
+  NO: "NOP", NOH: "NOP", NOK: "OKC",
+  SA: "SAS", SAS: "SAS",
+  NY: "NYK", NYK: "NYK",
+  WSH: "WAS", WAS: "WAS",
+  BKN: "BRK", BRK: "BRK", NJN: "BRK",
+  CHA: "CHO", CHO: "CHO",
+  UTH: "UTA", UTA: "UTA",
+  // Preserve canonical codes for all other current NBA teams.
+  ATL: "ATL", BOS: "BOS", CHI: "CHI", CLE: "CLE", DAL: "DAL",
+  DEN: "DEN", DET: "DET", HOU: "HOU", IND: "IND", LAC: "LAC",
+  LAL: "LAL", MEM: "MEM", MIA: "MIA", MIL: "MIL", MIN: "MIN",
+  OKC: "OKC", ORL: "ORL", PHI: "PHI", POR: "POR", SAC: "SAC",
+  TOR: "TOR",
+};
+
+function normalizeTeamAbbreviation(value: string): string {
+  const code = value.trim().toUpperCase();
+  return TEAM_ABBREVIATION_ALIASES[code] ?? code;
+}
+
 type Event = {
   id?: string;
   date?: string;
@@ -59,7 +85,7 @@ export async function GET(request: NextRequest) {
         const home = competitors.find(team => team.homeAway === "home")?.team?.abbreviation;
         const away = competitors.find(team => team.homeAway === "away")?.team?.abbreviation;
         if (!home || !away || !event.id) return null;
-        const normalize = (team: string) => ({ PHX: "PHO", GS: "GSW", NO: "NOP", SA: "SAS", NY: "NYK", WSH: "WAS", BKN: "BRK", CHA: "CHO" } as Record<string,string>)[team] ?? team;
+        const normalize = normalizeTeamAbbreviation;
         const status = event.status;
         const state = status?.type?.completed || status?.type?.state === "post" ? "final" : status?.type?.state === "in" ? "live" : "scheduled";
         const gameOdds = await loadOdds(event.id, event.competitions?.[0]?.odds ?? []);
