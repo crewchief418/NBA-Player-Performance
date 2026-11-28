@@ -332,7 +332,7 @@ async function importNbaBoxscore(event:EspnEvent,nbaGame:NbaScheduleGame,teamDb:
         const first=player.firstName??name.split(/\s+/)[0]??null, last=player.familyName??name.split(/\s+/).slice(1).join(" ")??null;
         const found=await client.query(`SELECT id FROM players
           WHERE metadata->>'nba_player_id'=$1 OR
-            (provider='espn' AND regexp_replace(lower(full_name),'[^a-z0-9]','','g')=$2
+            (provider='espn' AND regexp_replace(normalize(lower(full_name), NFD),'[^a-z0-9]','','g')=$2
              AND (metadata->>'roster_team'=$3 OR metadata->>'roster_team' IS NULL))
           ORDER BY CASE WHEN metadata->>'nba_player_id'=$1 THEN 0
                         WHEN metadata->>'roster_team'=$3 THEN 1 ELSE 2 END
@@ -544,6 +544,9 @@ async function importBoxscore(event: EspnEvent, teamDb: Map<string, number>, gam
 }
 
 
+let statsNextIndexHtmlPromise:Promise<string>|null=null;
+const statsNextPageCache=new Map<string,Promise<{href:string;rows:any[];teams:Set<string>}>>();
+
 function htmlText(value:string):string {
   return value.replace(/<script[\s\S]*?<\/script>/gi,"").replace(/<style[\s\S]*?<\/style>/gi,"")
     .replace(/<[^>]+>/g," ").replace(/&nbsp;|&#160;/gi," ").replace(/&amp;/gi,"&")
@@ -572,19 +575,17 @@ async function importStatsNextBoxscore(event:EspnEvent,teamDb:Map<string,number>
   if(!home||!away)throw new Error("Missing home/away teams");
   const homeAbbr=CANON[home.abbr]??home.abbr,awayAbbr=CANON[away.abbr]??away.abbr;
   const day=new Date(event.date).toISOString().slice(0,10);
-  const indexResponse=await fetch("https://statsnext.com/nba/games",{headers:{"User-Agent":"Mozilla/5.0 CourtsidePlayerModel/1.0","Accept":"text/html"},cache:"no-store",signal:AbortSignal.timeout(25000)});
-  if(!indexResponse.ok)throw new Error("StatsNext index HTTP "+indexResponse.status);
-  const indexHtml=await indexResponse.text();
+  if(!statsNextIndexHtmlPromise)statsNextIndexHtmlPromise=(async()=>{const response=await fetch("https://statsnext.com/nba/games",{headers:{"User-Agent":"Mozilla/5.0 CourtsidePlayerModel/1.0","Accept":"text/html"},cache:"no-store",signal:AbortSignal.timeout(25000)});if(!response.ok)throw new Error("StatsNext index HTTP "+response.status);return response.text();})();
+  const indexHtml=await statsNextIndexHtmlPromise;
   const hrefs=[...indexHtml.matchAll(/href=["'](\/nba\/games\/\d{4}-\d{2}-\d{2}-[^"']+)["']/gi)].map(m=>m[1]).filter((v,i,a)=>a.indexOf(v)===i);
   const candidates=hrefs.filter(h=>h.includes("/"+day+"-"));
   if(!candidates.length)throw new Error("StatsNext has no game pages for UTC date "+day);
   let selected:any[]|null=null,selectedUrl="";
   for(let i=0;i<candidates.length;i+=4){
     const batch=await Promise.all(candidates.slice(i,i+4).map(async href=>{
-      const response=await fetch("https://statsnext.com"+href,{headers:{"User-Agent":"Mozilla/5.0 CourtsidePlayerModel/1.0","Accept":"text/html"},cache:"no-store",signal:AbortSignal.timeout(25000)});
-      if(!response.ok)throw new Error("StatsNext game page HTTP "+response.status);
-      const rows=statsNextRows(await response.text()),teams=new Set(rows.map(r=>CANON[r.team]??r.team));
-      return {href,rows,teams};
+      let pagePromise=statsNextPageCache.get(href);
+      if(!pagePromise){pagePromise=(async()=>{const response=await fetch("https://statsnext.com"+href,{headers:{"User-Agent":"Mozilla/5.0 CourtsidePlayerModel/1.0","Accept":"text/html"},cache:"no-store",signal:AbortSignal.timeout(25000)});if(!response.ok)throw new Error("StatsNext game page HTTP "+response.status);const rows=statsNextRows(await response.text()),teams=new Set(rows.map(r=>CANON[r.team]??r.team));return {href,rows,teams};})();statsNextPageCache.set(href,pagePromise);}
+      return pagePromise;
     }));
     const match=batch.find(x=>x.teams.has(homeAbbr)&&x.teams.has(awayAbbr));
     if(match){selected=match.rows;selectedUrl=match.href;break;}
