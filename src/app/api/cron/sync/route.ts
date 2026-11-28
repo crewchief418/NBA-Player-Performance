@@ -787,42 +787,48 @@ export async function GET(request: NextRequest) {
       playerRowsWritten += result.count;
     }
 
-    // Refresh the active player pool only if every team roster request succeeds.
-    const rosterData = await mapLimit(teamRows, 6, async team => {
-      const payload = await espn(`/teams/${team.id}/roster`, { season: String(SEASON) });
-      return { team, athletes: payload.athletes ?? [] };
-    });
-    if (rosterData.length !== 30 || rosterData.some(x => x.athletes.length === 0)) {
-      throw new Error("Roster refresh incomplete; active flags were not changed");
-    }
-    const rosterIds: string[] = [];
-    for (const {team, athletes} of rosterData) {
-      for (const athlete of athletes) {
-        const id = String(athlete.id ?? "");
-        if (!id) continue;
-        const name = athlete.fullName ?? athlete.displayName ?? "Unknown";
-        const parts = String(name).trim().split(/\s+/);
-        const position = athlete.position?.abbreviation ?? athlete.position ?? null;
-        await pool.query(
-          `INSERT INTO players(provider,provider_player_id,full_name,first_name,last_name,position,
-             jersey_number,active,metadata)
-           VALUES('espn',$1,$2,$3,$4,$5,$6,true,$7::jsonb)
-           ON CONFLICT(provider,provider_player_id) DO UPDATE SET
-             full_name=EXCLUDED.full_name,first_name=EXCLUDED.first_name,last_name=EXCLUDED.last_name,
-             position=EXCLUDED.position,jersey_number=EXCLUDED.jersey_number,active=true,
-             metadata=players.metadata || EXCLUDED.metadata,updated_at=now()`,
-          [id,name,athlete.firstName ?? parts[0] ?? null,athlete.lastName ?? parts.slice(1).join(" ") ?? null,
-           position,athlete.jersey ?? null,
-           JSON.stringify({espn_id:id,roster_season:SEASON,roster_team_id:team.id,roster_team:team.canonical})]
-        );
-        rosterIds.push(id);
-        rosterPlayers++;
+    // Refresh active players only when every roster request succeeds. A provider
+    // outage must not abort box-score imports or deactivate the saved player pool.
+    let rosterData: Array<{team: typeof teamRows[number]; athletes:any[]}> = [];
+    try {
+      rosterData = await mapLimit(teamRows, 6, async team => {
+        const payload = await espn(`/teams/${team.id}/roster`, { season: String(SEASON) });
+        return { team, athletes: payload.athletes ?? [] };
+      });
+      if (rosterData.length !== 30 || rosterData.some(x => x.athletes.length === 0)) {
+        throw new Error("Roster refresh incomplete; existing active flags were preserved");
       }
+      const rosterIds: string[] = [];
+      for (const {team, athletes} of rosterData) {
+        for (const athlete of athletes) {
+          const id = String(athlete.id ?? "");
+          if (!id) continue;
+          const name = athlete.fullName ?? athlete.displayName ?? "Unknown";
+          const parts = String(name).trim().split(/\\s+/);
+          const position = athlete.position?.abbreviation ?? athlete.position ?? null;
+          await pool.query(
+            `INSERT INTO players(provider,provider_player_id,full_name,first_name,last_name,position,
+               jersey_number,active,metadata)
+             VALUES('espn',$1,$2,$3,$4,$5,$6,true,$7::jsonb)
+             ON CONFLICT(provider,provider_player_id) DO UPDATE SET
+               full_name=EXCLUDED.full_name,first_name=EXCLUDED.first_name,last_name=EXCLUDED.last_name,
+               position=EXCLUDED.position,jersey_number=EXCLUDED.jersey_number,active=true,
+               metadata=players.metadata || EXCLUDED.metadata,updated_at=now()`,
+            [id,name,athlete.firstName ?? parts[0] ?? null,athlete.lastName ?? parts.slice(1).join(" ") ?? null,
+             position,athlete.jersey ?? null,
+             JSON.stringify({espn_id:id,roster_season:SEASON,roster_team_id:team.id,roster_team:team.canonical})]
+          );
+          rosterIds.push(id);
+          rosterPlayers++;
+        }
+      }
+      await pool.query(
+        "UPDATE players SET active=(provider_player_id = ANY($1::text[])) WHERE provider='espn'",
+        [rosterIds]
+      );
+    } catch (error) {
+      failures.push("Roster refresh skipped; existing player pool preserved: " + (error instanceof Error ? error.message : String(error)));
     }
-    await pool.query(
-      "UPDATE players SET active=(provider_player_id = ANY($1::text[])) WHERE provider='espn'",
-      [rosterIds]
-    );
 
     const availability = await syncAvailabilityAndDepth(teamRows,teamDb);
     failures.push(...availability.failures);
