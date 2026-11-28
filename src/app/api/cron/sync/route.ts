@@ -663,17 +663,46 @@ export async function GET(request: NextRequest) {
     const teamDbResult = await pool.query("SELECT id,abbreviation FROM teams");
     const teamDb = new Map<string,number>(teamDbResult.rows.map((r:any) => [r.abbreviation, Number(r.id)]));
 
-    const scheduleBatches = await mapLimit(teamRows, 6, team =>
-      espn(`/teams/${team.id}/schedule`, { season: String(SEASON), seasontype: "2" })
-    );
-    const eventMap = new Map<string,EspnEvent>();
-    for (const payload of scheduleBatches) {
-      for (const raw of (payload.events ?? [])) {
-        const event = asEvent(raw);
-        if (event) eventMap.set(event.id, event);
+    let events: EspnEvent[] = [];
+    try {
+      const scheduleBatches = await mapLimit(teamRows, 6, team =>
+        espn(`/teams/${team.id}/schedule`, { season: String(SEASON), seasontype: "2" })
+      );
+      const eventMap = new Map<string,EspnEvent>();
+      for (const payload of scheduleBatches) {
+        for (const raw of (payload.events ?? [])) {
+          const event = asEvent(raw);
+          if (event) eventMap.set(event.id, event);
+        }
       }
+      events = [...eventMap.values()];
+      if (!events.length) throw new Error("ESPN team schedules returned no games");
+    } catch (error) {
+      // Preserve nightly processing during ESPN outages using the already-synced
+      // schedule. This still allows box-score imports and grading for recent finals.
+      console.warn("ESPN schedules unavailable; using saved recent games", error);
+      const saved = await pool.query(
+        `SELECT g.provider_game_id,g.scheduled_start,g.status,g.home_score,g.away_score,
+                ht.provider_team_id AS home_provider_id,ht.abbreviation AS home_abbr,
+                at.provider_team_id AS away_provider_id,at.abbreviation AS away_abbr
+         FROM games g JOIN teams ht ON ht.id=g.home_team_id JOIN teams at ON at.id=g.away_team_id
+         WHERE g.provider='espn' AND g.season=$1
+           AND g.game_date >= CURRENT_DATE - INTERVAL '5 days'
+         ORDER BY g.scheduled_start`,
+        [SEASON]
+      );
+      events = saved.rows.map((row:any) => ({
+        id:String(row.provider_game_id),
+        date:new Date(row.scheduled_start).toISOString(),
+        competitors:[
+          {homeAway:"home",team_id:String(row.home_provider_id),abbr:String(row.home_abbr),score:row.home_score == null ? undefined : String(row.home_score)},
+          {homeAway:"away",team_id:String(row.away_provider_id),abbr:String(row.away_abbr),score:row.away_score == null ? undefined : String(row.away_score)}
+        ],
+        completed:row.status === "final",
+        status_name:row.status === "final" ? "STATUS_FINAL" : "STATUS_SCHEDULED"
+      }));
+      if (!events.length) throw new Error("ESPN schedules unavailable and no saved recent games are available: " + (error instanceof Error ? error.message : String(error)));
     }
-    const events = [...eventMap.values()];
     const gameDb = new Map<string,number>();
     for (const event of events) {
       const home = event.competitors.find(x => x.homeAway === "home");
