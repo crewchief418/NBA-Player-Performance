@@ -312,14 +312,14 @@ export default function Home() {
         <div className="hero-foot"><span className="hero-dot"/> {loading ? "UPDATING THE BOARD" : `${totalPlayers} PLAYERS ON THE BOARD`} <span className="hero-separator"/> {games.length} MATCHUPS</div>
       </div>
       <div className="hero-art" aria-hidden="true"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="ball"><div className="ball-lines"/></div><span className="art-label">PURE<br/>PERFORMANCE</span><span className="art-number">01 / 27</span></div>
-    </section>
+    </section>}
 
     {activePage==="dashboard" && <section className="overview-strip">
       <div><span>PLAYER DATABASE</span><strong>{counts.players?.toLocaleString?.() ?? "—"}</strong><small>PLAYER PROFILES</small></div>
       <div><span>GAME HISTORY</span><strong>{counts.player_game_stats?.toLocaleString?.() ?? "—"}</strong><small>PLAYER BOX SCORES</small></div>
       <div><span>GAMES TRACKED</span><strong>{counts.games?.toLocaleString?.() ?? "—"}</strong><small>2021–22 TO PRESENT</small></div>
       <div className="model-status"><span>MODEL STATUS</span><strong><i/> MODEL v2.0 ACTIVE</strong><small>MINUTES + MATCHUP ADJUSTED</small></div>
-    </section>
+    </section>}
 
     {(activePage==="dashboard" || activePage==="projections") && <section className="board-section" id="projections">
       <div className="section-heading">
@@ -343,7 +343,7 @@ export default function Home() {
         {expandedGames[game.gameId] && <div className="player-list">{game.players.some(p=>p.injury_designator) && <div className="game-injury-report"><div className="game-injury-title">INJURY REPORT <span>{game.players.filter(p=>p.injury_designator).length} LISTED</span></div><div className="game-injury-items">{game.players.filter(p=>p.injury_designator).sort((a,b)=>String(a.injury_designator).localeCompare(String(b.injury_designator)) || a.full_name.localeCompare(b.full_name)).map(p=><span key={p.player_id}><b className={`injury-tag injury-${p.injury_designator?.toLowerCase()}`}>{p.injury_designator}</b>{p.full_name} <small>{p.injury_status}</small></span>)}</div></div>} {game.players.sort((a,b)=>Number(b.avg_minutes)-Number(a.avg_minutes) || Number(b.points)-Number(a.points) || a.full_name.localeCompare(b.full_name)).map(player=><PlayerCard key={player.player_id} player={player} vegasLines={vegasLines}/>)}</div>}
       </section>})}</div>
       : <div className="empty-state"><div className="empty-ball">◎</div><h3>{rows.length ? "No players match that search" : "The next slate is loading"}</h3><p>{rows.length ? "Try a different player name or clear your search." : "Player forecasts will appear here when upcoming games and recent player logs are available."}</p></div>}
-    </section>
+    </section>}
     {activePage==="lab" && <section className="workspace-placeholder"><div className="kicker">MODEL DEVELOPMENT</div><h1>Model Lab</h1><p>Controlled experiments, adjustment testing and version comparisons will live here. We’ll use the saved forecast grades to test changes before they become the production model.</p><div className="workspace-placeholder-card"><strong>BASELINE MODEL</strong><span>Current production model remains unchanged while experiments are evaluated.</span></div></section>}
     <footer className="site-footer"><span>COURTSIDE <b>PLAYER PERFORMANCE MODEL</b></span><span>INDEPENDENT FORECASTS · BUILT ON PLAYER HISTORY</span></footer>
   </main></>;
