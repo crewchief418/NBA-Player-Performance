@@ -189,7 +189,7 @@ export async function GET() {
         {name:"Opponent defense",status:"active",detail:"Opponent's previous eight games, compared with league averages for each stat."},
         {name:"Game environment",status:"active",detail:"Estimated pace from FGA + 0.44 × FTA + turnovers; home/away history and rest."},
         {name:"Availability and lineup",status:Number(coverage.rows[0].injury_rows)>0 || Number(coverage.rows[0].depth_chart_players)>0?"active":"waiting",detail:"Current ESPN injury statuses and ESPN depth-chart rank/position. Out, doubtful, questionable and day-to-day statuses adjust availability and redistribute rotation minutes. Historical injury snapshots are not available yet."},
-        {name:"Backtesting",status:"active",detail:"Held-out MAE versus baseline plus saved forecasts graded against completed ESPN box scores. 3-pointers and steals stay at baseline until extra adjustments validate."}
+        {name:"Backtesting",status:"active",detail:"Held-out MAE versus baseline plus saved forecasts graded against completed player box scores from the available provider fallback chain. 3-pointers and steals stay at baseline until extra adjustments validate."}
       ]
     },{headers:{"Cache-Control":"s-maxage=900, stale-while-revalidate=3600"}});
   } catch (error) {
