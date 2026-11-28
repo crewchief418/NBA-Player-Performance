@@ -543,6 +543,82 @@ async function importBoxscore(event: EspnEvent, teamDb: Map<string, number>, gam
   return written;
 }
 
+
+function htmlText(value:string):string {
+  return value.replace(/<script[\s\S]*?<\/script>/gi,"").replace(/<style[\s\S]*?<\/style>/gi,"")
+    .replace(/<[^>]+>/g," ").replace(/&nbsp;|&#160;/gi," ").replace(/&amp;/gi,"&")
+    .replace(/&quot;/gi,'"').replace(/&#39;|&apos;/gi,"'")
+    .replace(/&#(\d+);/g,(_,n)=>String.fromCharCode(Number(n))).replace(/\s+/g," ").trim();
+}
+function statsNextRows(html:string) {
+  const trs=[...html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(m=>m[1]);
+  const cells=(tr:string)=>[...tr.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m=>htmlText(m[1]));
+  let headerIndex=-1, headers:string[]=[];
+  for(let i=0;i<trs.length;i++){const h=cells(trs[i]).map(x=>x.toUpperCase());if(h.includes("PLAYER")&&h.includes("TEAM")&&h.includes("MIN")&&h.includes("PTS")){headerIndex=i;headers=h;break;}}
+  if(headerIndex<0) throw new Error("StatsNext player table header not found");
+  const out:any[]=[];
+  for(const tr of trs.slice(headerIndex+1)){
+    const values=cells(tr);if(values.length<headers.length)continue;
+    const row:any={};headers.forEach((h,i)=>row[h]=values[i]??"");
+    const team=String(row.TEAM??"").toUpperCase(),name=String(row.PLAYER??"").trim(),min=numeric(row.MIN);
+    if(name&&team&&min!==null&&min>0&&row.PTS!==undefined)out.push({name,team,minutes:min,points:numeric(row.PTS),rebounds:numeric(row.REB),assists:numeric(row.AST),steals:numeric(row.STL),blocks:numeric(row.BLK),turnovers:numeric(row.TO),fg:String(row.FG??""),three:String(row["3PT"]??""),ft:String(row.FT??""),raw:row});
+  }
+  if(out.length<10)throw new Error("StatsNext returned only "+out.length+" player lines");
+  return out;
+}
+async function importStatsNextBoxscore(event:EspnEvent,teamDb:Map<string,number>,gameDb:Map<string,number>){
+  const gameId=gameDb.get(event.id);if(!gameId)throw new Error("Missing database game "+event.id);
+  const home=event.competitors.find(x=>x.homeAway==="home"),away=event.competitors.find(x=>x.homeAway==="away");
+  if(!home||!away)throw new Error("Missing home/away teams");
+  const homeAbbr=CANON[home.abbr]??home.abbr,awayAbbr=CANON[away.abbr]??away.abbr;
+  const day=new Date(event.date).toISOString().slice(0,10);
+  const indexResponse=await fetch("https://statsnext.com/nba/games",{headers:{"User-Agent":"Mozilla/5.0 CourtsidePlayerModel/1.0","Accept":"text/html"},cache:"no-store",signal:AbortSignal.timeout(25000)});
+  if(!indexResponse.ok)throw new Error("StatsNext index HTTP "+indexResponse.status);
+  const indexHtml=await indexResponse.text();
+  const hrefs=[...indexHtml.matchAll(/href=["'](\/nba\/games\/\d{4}-\d{2}-\d{2}-[^"']+)["']/gi)].map(m=>m[1]).filter((v,i,a)=>a.indexOf(v)===i);
+  const candidates=hrefs.filter(h=>h.includes("/"+day+"-"));
+  if(!candidates.length)throw new Error("StatsNext has no game pages for UTC date "+day);
+  let selected:any[]|null=null,selectedUrl="";
+  for(let i=0;i<candidates.length;i+=4){
+    const batch=await Promise.all(candidates.slice(i,i+4).map(async href=>{
+      const response=await fetch("https://statsnext.com"+href,{headers:{"User-Agent":"Mozilla/5.0 CourtsidePlayerModel/1.0","Accept":"text/html"},cache:"no-store",signal:AbortSignal.timeout(25000)});
+      if(!response.ok)throw new Error("StatsNext game page HTTP "+response.status);
+      const rows=statsNextRows(await response.text()),teams=new Set(rows.map(r=>CANON[r.team]??r.team));
+      return {href,rows,teams};
+    }));
+    const match=batch.find(x=>x.teams.has(homeAbbr)&&x.teams.has(awayAbbr));
+    if(match){selected=match.rows;selectedUrl=match.href;break;}
+  }
+  if(!selected)throw new Error("StatsNext had no matching box score for "+awayAbbr+" at "+homeAbbr);
+  const client=await pool.connect();let written=0;
+  try{
+    await client.query("BEGIN");
+    for(const row of selected){
+      const teamAbbr=CANON[row.team]??row.team,opponentAbbr=teamAbbr===homeAbbr?awayAbbr:homeAbbr;
+      if(teamAbbr!==homeAbbr&&teamAbbr!==awayAbbr)continue;
+      const teamId=teamDb.get(teamAbbr),opponentId=teamDb.get(opponentAbbr);
+      if(!teamId||!opponentId)throw new Error("Team mapping failed for StatsNext row "+row.team);
+      const normalized=row.name.toLowerCase().replace(/[^a-z0-9]/g,"");
+      const found=await client.query("SELECT id FROM players WHERE regexp_replace(lower(full_name),'[^a-z0-9]','','g')=$1 AND (metadata->>'roster_team'=$2 OR metadata->>'roster_team' IS NULL) ORDER BY CASE WHEN metadata->>'roster_team'=$2 THEN 0 ELSE 1 END LIMIT 1",[normalized,teamAbbr]);
+      let playerId:number;
+      if(found.rowCount)playerId=Number(found.rows[0].id);
+      else{
+        const inserted=await client.query("INSERT INTO players(provider,provider_player_id,full_name,first_name,last_name,active,metadata) VALUES('statsnext',$1,$2,$3,$4,true,$5::jsonb) ON CONFLICT(provider,provider_player_id) DO UPDATE SET full_name=EXCLUDED.full_name,updated_at=now() RETURNING id",
+          [teamAbbr+":"+normalized,row.name,row.name.split(/\s+/)[0],row.name.split(/\s+/).slice(1).join(" "),JSON.stringify({roster_team:teamAbbr,stats_source:"statsnext"})]);
+        playerId=Number(inserted.rows[0].id);
+      }
+      const pair=(v:string)=>{const m=v.match(/^(\d+)\s*\/\s*(\d+)$/);return m?{made:Number(m[1]),attempted:Number(m[2])}:{made:null,attempted:null};};
+      const fg=pair(row.fg),three=pair(row.three),ft=pair(row.ft);
+      await client.query("INSERT INTO player_game_stats (game_id,player_id,team_id,opponent_team_id,started,minutes,points,rebounds,assists,threes_made,steals,blocks,turnovers,field_goals_made,field_goals_attempted,free_throws_made,free_throws_attempted,source,raw_stats) VALUES($1,$2,$3,$4,false,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'statsnext',$17::jsonb) ON CONFLICT(game_id,player_id) DO UPDATE SET team_id=EXCLUDED.team_id,opponent_team_id=EXCLUDED.opponent_team_id,minutes=EXCLUDED.minutes,points=EXCLUDED.points,rebounds=EXCLUDED.rebounds,assists=EXCLUDED.assists,threes_made=EXCLUDED.threes_made,steals=EXCLUDED.steals,blocks=EXCLUDED.blocks,turnovers=EXCLUDED.turnovers,field_goals_made=EXCLUDED.field_goals_made,field_goals_attempted=EXCLUDED.field_goals_attempted,free_throws_made=EXCLUDED.free_throws_made,free_throws_attempted=EXCLUDED.free_throws_attempted,source='statsnext',raw_stats=EXCLUDED.raw_stats,updated_at=now()",
+        [gameId,playerId,teamId,opponentId,row.minutes,row.points,row.rebounds,row.assists,three.made,row.steals,row.blocks,row.turnovers,fg.made,fg.attempted,ft.made,ft.attempted,JSON.stringify({...row.raw,source_url:"https://statsnext.com"+selectedUrl})]);
+      written++;
+    }
+    if(written<10)throw new Error("StatsNext import mapped only "+written+" rows");
+    await client.query("COMMIT");
+  }catch(error){await client.query("ROLLBACK");throw error;}finally{client.release();}
+  return written;
+}
+
 export async function GET(request: NextRequest) {
   const secret = process.env.CRON_SECRET;
   const authorization = request.headers.get("authorization");
@@ -649,8 +725,14 @@ export async function GET(request: NextRequest) {
           if(count===0) throw new Error("ESPN fallback returned no mapped player rows");
           return {ok:true,count};
         }catch(espnError){
-          failures.push(`Game ${event.id}: NBA: ${nbaError instanceof Error?nbaError.message:String(nbaError)} | ESPN fallback: ${espnError instanceof Error?espnError.message:String(espnError)}`);
-          return {ok:false,count:0};
+          try{
+            const count=await importStatsNextBoxscore(event,teamDb,gameDb);
+            if(count===0)throw new Error("StatsNext returned no mapped player rows");
+            return {ok:true,count};
+          }catch(statsNextError){
+            failures.push(`Game ${event.id}: NBA: ${nbaError instanceof Error?nbaError.message:String(nbaError)} | ESPN: ${espnError instanceof Error?espnError.message:String(espnError)} | StatsNext: ${statsNextError instanceof Error?statsNextError.message:String(statsNextError)}`);
+            return {ok:false,count:0};
+          }
         }
       }
     });
