@@ -59,7 +59,7 @@ export async function GET(request: NextRequest) {
         const home = competitors.find(team => team.homeAway === "home")?.team?.abbreviation;
         const away = competitors.find(team => team.homeAway === "away")?.team?.abbreviation;
         if (!home || !away || !event.id) return null;
-        const normalize = (team: string) => ({ PHX: "PHO", GS: "GSW", NO: "NOP", SA: "SAS", NY: "NYK" } as Record<string,string>)[team] ?? team;
+        const normalize = (team: string) => ({ PHX: "PHO", GS: "GSW", NO: "NOP", SA: "SAS", NY: "NYK", WSH: "WAS", BKN: "BRK", CHA: "CHO" } as Record<string,string>)[team] ?? team;
         const status = event.status;
         const state = status?.type?.completed || status?.type?.state === "post" ? "final" : status?.type?.state === "in" ? "live" : "scheduled";
         const gameOdds = await loadOdds(event.id, event.competitions?.[0]?.odds ?? []);
