@@ -140,6 +140,9 @@ export default function Home() {
   const [selectedDate,setSelectedDate] = useState("all");
   const [activePage,setActivePage] = useState<"dashboard"|"projections"|"results"|"lab">("dashboard");
   const [mobileMenuOpen,setMobileMenuOpen] = useState(false);
+  const [resultsTab,setResultsTab] = useState<"overview"|"categories"|"players"|"methodology">("overview");
+  const [gradedSearch,setGradedSearch] = useState("");
+  const [gradedMarket,setGradedMarket] = useState("all");
   const [expandedGames,setExpandedGames] = useState<Record<number,boolean>>({});
   const [installPrompt,setInstallPrompt] = useState<any>(null);
   const [refreshingInjuries,setRefreshingInjuries] = useState(false);
@@ -289,19 +292,47 @@ export default function Home() {
         {injuryRefreshMessage && <p role="status">{injuryRefreshMessage}</p>}
       </div>
 
-      <details className="model-lab" open>
-        <summary><span>MODEL PERFORMANCE & METHODOLOGY</span><b>{model?.backtest?.metrics?.length ? "BACKTEST READY" : "LOADING DIAGNOSTICS"}</b></summary>
-        <div className="model-lab-content">
-          <div className="feature-grid">{(model?.features ?? []).map(feature=><div className="feature-item" key={feature.name}><div><strong>{feature.name}</strong><span className={feature.status==="active"?"feature-active":"feature-waiting"}>{feature.status==="active"?"ACTIVE":"COLLECTING DATA"}</span></div><p>{feature.detail}</p></div>)}</div>
-          <div className="backtest-heading"><div><h3>Walk-forward backtest</h3><p>Lower MAE is better. Positive improvement means the model beat the old last-eight average.</p></div></div>
-          {model?.backtest?.metrics?.length ? <div className="backtest-table-wrap"><table className="backtest-table"><thead><tr><th>STAT</th><th>GAMES</th><th>BASELINE MAE</th><th>MODEL MAE</th><th>CHANGE</th></tr></thead><tbody>{model.backtest.metrics.map(metric=><tr key={metric.stat}><td>{metric.stat.toUpperCase()}</td><td>{Number(metric.sample_size).toLocaleString()}</td><td>{metric.baseline_mae}</td><td>{metric.model_mae}</td><td className={Number(metric.improvement_pct)>=0?"positive-change":"negative-change"}>{Number(metric.improvement_pct)>0?"+":""}{metric.improvement_pct}%</td></tr>)}</tbody></table></div> : <p className="model-lab-empty">Backtest metrics will appear when the model diagnostics query completes.</p>}
-          <div className="backtest-heading saved-grade-heading"><div><h3>Saved forecast grading</h3><p>Forecasts saved before tipoff are compared with the final player box score after the nightly sync.</p></div></div>
-          {model?.savedForecasts?.length ? <div className="backtest-table-wrap"><table className="backtest-table"><thead><tr><th>MARKET</th><th>GRADED</th><th>MAE</th><th>BIAS</th></tr></thead><tbody>{model.savedForecasts.map(item=><tr key={item.market_key}><td>{item.market_key.toUpperCase()}</td><td>{Number(item.sample_size).toLocaleString()}</td><td>{item.mae}</td><td>{item.bias}</td></tr>)}</tbody></table></div> : <p className="model-lab-empty">Saved forecast grades will build as games finish after forecasts have been captured.</p>}
-          <div className="backtest-heading saved-grade-heading"><div><h3>Player-by-player results</h3><p>Each saved pregame projection compared with the final player box score. Positive error means the model projected too high.</p></div></div>
-          {model?.gradedDetails?.length ? <div className="backtest-table-wrap"><table className="backtest-table"><thead><tr><th>GAME</th><th>PLAYER</th><th>STAT</th><th>PROJECTED</th><th>ACTUAL</th><th>ERROR</th></tr></thead><tbody>{model.gradedDetails.map(item=><tr key={item.projection_id}><td>{dateLabel(item.game_date,{month:"short",day:"numeric"})} {item.away_team}@{item.home_team}</td><td>{item.full_name}</td><td>{item.market_name || item.market_key}</td><td>{Number(item.projected_mean).toFixed(1)}</td><td>{Number(item.actual_value).toFixed(1)}</td><td className={Number(item.signed_error)>0?"negative-change":Number(item.signed_error)<0?"positive-change":""}>{Number(item.signed_error)>0?"+":""}{Number(item.signed_error).toFixed(1)}</td></tr>)}</tbody></table></div> : <p className="model-lab-empty">Individual player results will appear after the first saved forecasts are matched to completed box scores.</p>}
-          <p className="backtest-method">{model?.backtest?.method ?? "Walk-forward validation uses only data from before each game."} Current injury reports: {model?.data?.injured_players ?? 0} players. Historical injury and depth-chart snapshots are not available, so availability and lineup adjustments are excluded from historical backtest scores.</p>
+      <div className="results-tabs" role="tablist" aria-label="Model result views">
+        <button className={resultsTab==="overview"?"results-tab active":"results-tab"} onClick={()=>setResultsTab("overview")}>Overview</button>
+        <button className={resultsTab==="categories"?"results-tab active":"results-tab"} onClick={()=>setResultsTab("categories")}>Category accuracy</button>
+        <button className={resultsTab==="players"?"results-tab active":"results-tab"} onClick={()=>setResultsTab("players")}>Player grades <span>{model?.gradedDetails?.length ?? 0}</span></button>
+        <button className={resultsTab==="methodology"?"results-tab active":"results-tab"} onClick={()=>setResultsTab("methodology")}>Methodology</button>
+      </div>
+
+      {resultsTab==="overview" && <div className="results-view">
+        <div className="results-intro"><div><div className="kicker">MODEL HEALTH</div><h3>How are our forecasts doing?</h3><p>Start with the latest saved forecasts graded against completed NBA box scores.</p></div></div>
+        <div className="results-stat-grid">
+          <div><span>PLAYER GRADES</span><strong>{(model?.gradedDetails?.length ?? 0).toLocaleString()}</strong><small>projection × stat comparisons</small></div>
+          <div><span>PLAYERS GRADED</span><strong>{new Set((model?.gradedDetails ?? []).map(x=>x.full_name)).size.toLocaleString()}</strong><small>matched to saved forecasts</small></div>
+          <div><span>PROP CATEGORIES</span><strong>{model?.savedForecasts?.length ?? 0}</strong><small>markets with actual results</small></div>
+          <div><span>MODEL VERSION</span><strong>{model?.model?.version ?? "2.0.0"}</strong><small>current production baseline</small></div>
         </div>
-      </details>
+        <div className="results-panel"><div className="results-panel-heading"><div><h4>Latest category performance</h4><p>Lower average error is better. Bias shows the direction of the model's misses.</p></div><button onClick={()=>setResultsTab("categories")}>VIEW ALL CATEGORIES →</button></div>
+          {model?.savedForecasts?.length ? <div className="backtest-table-wrap"><table className="backtest-table"><thead><tr><th>PROP CATEGORY</th><th>GRADED</th><th>AVG ERROR</th><th>BIAS</th></tr></thead><tbody>{model.savedForecasts.slice().sort((a,b)=>Number(a.mae)-Number(b.mae)).map(item=><tr key={item.market_key}><td>{item.market_key.toUpperCase()}</td><td>{Number(item.sample_size).toLocaleString()}</td><td>{item.mae}</td><td className={Number(item.bias)>0?"negative-change":Number(item.bias)<0?"positive-change":""}>{Number(item.bias)>0?"+":""}{item.bias}</td></tr>)}</tbody></table></div> : <p className="model-lab-empty">Saved forecast grades will appear as completed games are matched to pregame projections.</p>}
+        </div>
+        <div className="results-panel"><div className="results-panel-heading"><div><h4>Walk-forward baseline comparison</h4><p>Historical model performance compared with a simple recent-average baseline.</p></div></div>
+          {model?.backtest?.metrics?.length ? <div className="backtest-table-wrap"><table className="backtest-table"><thead><tr><th>STAT</th><th>SAMPLES</th><th>BASELINE MAE</th><th>MODEL MAE</th><th>CHANGE</th></tr></thead><tbody>{model.backtest.metrics.map(metric=><tr key={metric.stat}><td>{metric.stat.toUpperCase()}</td><td>{Number(metric.sample_size).toLocaleString()}</td><td>{metric.baseline_mae}</td><td>{metric.model_mae}</td><td className={Number(metric.improvement_pct)>=0?"positive-change":"negative-change"}>{Number(metric.improvement_pct)>0?"+":""}{metric.improvement_pct}%</td></tr>)}</tbody></table></div> : <p className="model-lab-empty">Historical backtest metrics are loading.</p>}
+        </div>
+      </div>}
+
+      {resultsTab==="categories" && <div className="results-view">
+        <div className="results-intro"><div><div className="kicker">ACCURACY BY MARKET</div><h3>Which stats are we best at?</h3><p>Compare average absolute error and directional bias across every prop category.</p></div></div>
+        <div className="category-card-grid">{(model?.savedForecasts ?? []).slice().sort((a,b)=>Number(a.mae)-Number(b.mae)).map(item=><article className="category-result-card" key={item.market_key}><span>{item.market_key.replaceAll("_"," ").toUpperCase()}</span><strong>{item.mae}</strong><small>AVERAGE ERROR · {Number(item.sample_size).toLocaleString()} GRADES</small><div className={Number(item.bias)>0?"category-bias bias-high":Number(item.bias)<0?"category-bias bias-low":"category-bias"}>Bias {Number(item.bias)>0?"+":""}{item.bias} <em>{Number(item.bias)>0?"tends high":Number(item.bias)<0?"tends low":"balanced"}</em></div></article>)}</div>
+        <div className="results-note">A positive bias means projections ran higher than actual results on average. A negative bias means projections ran lower. One slate is a starting point, not enough evidence to change the model.</div>
+      </div>}
+
+      {resultsTab==="players" && <div className="results-view">
+        <div className="results-intro"><div><div className="kicker">INDIVIDUAL FORECASTS</div><h3>Player-by-player grading</h3><p>Every saved projection matched to an actual box score, with signed error for each stat.</p></div></div>
+        <div className="graded-controls"><input value={gradedSearch} onChange={e=>setGradedSearch(e.target.value)} placeholder="Search player or team…" aria-label="Search graded players"/><select value={gradedMarket} onChange={e=>setGradedMarket(e.target.value)} aria-label="Filter by prop category"><option value="all">All categories</option>{Array.from(new Set((model?.gradedDetails ?? []).map(x=>x.market_key))).sort().map(key=><option key={key} value={key}>{key.replaceAll("_"," ").toUpperCase()}</option>)}</select><span>{(model?.gradedDetails ?? []).filter(x=>(gradedMarket==="all"||x.market_key===gradedMarket)&&(!gradedSearch||[x.full_name,x.home_team,x.away_team].some(v=>v.toLowerCase().includes(gradedSearch.toLowerCase())))).length.toLocaleString()} results</span></div>
+        {(model?.gradedDetails ?? []).length ? <div className="backtest-table-wrap player-grades-table"><table className="backtest-table"><thead><tr><th>GAME</th><th>PLAYER</th><th>STAT</th><th>PROJECTED</th><th>ACTUAL</th><th>ERROR</th></tr></thead><tbody>{model!.gradedDetails!.filter(item=>(gradedMarket==="all"||item.market_key===gradedMarket)&&(!gradedSearch||[item.full_name,item.home_team,item.away_team].some(v=>v.toLowerCase().includes(gradedSearch.toLowerCase())))).map(item=><tr key={item.projection_id}><td>{dateLabel(item.game_date,{month:"short",day:"numeric"})} {item.away_team}@{item.home_team}</td><td>{item.full_name}</td><td>{item.market_name || item.market_key}</td><td>{Number(item.projected_mean).toFixed(1)}</td><td>{Number(item.actual_value).toFixed(1)}</td><td className={Number(item.signed_error)>0?"negative-change":Number(item.signed_error)<0?"positive-change":""}>{Number(item.signed_error)>0?"+":""}{Number(item.signed_error).toFixed(1)}</td></tr>)}</tbody></table></div> : <p className="model-lab-empty">Individual player grades will appear after saved forecasts are matched to completed box scores.</p>}
+        <p className="backtest-method">Positive error means the model projected too high; negative error means it projected too low.</p>
+      </div>}
+
+      {resultsTab==="methodology" && <div className="results-view">
+        <div className="results-intro"><div><div className="kicker">HOW THE MODEL WORKS</div><h3>Inputs, validation and limitations</h3><p>See what the model currently uses and what is still being collected.</p></div></div>
+        <div className="feature-grid">{(model?.features ?? []).map(feature=><div className="feature-item" key={feature.name}><div><strong>{feature.name}</strong><span className={feature.status==="active"?"feature-active":"feature-waiting"}>{feature.status==="active"?"ACTIVE":"COLLECTING DATA"}</span></div><p>{feature.detail}</p></div>)}</div>
+        <div className="results-panel"><div className="results-panel-heading"><div><h4>Validation approach</h4><p>{model?.backtest?.method ?? "Walk-forward validation uses only information available before each game."}</p></div></div><p className="backtest-method">Current injury reports: {model?.data?.injured_players ?? 0} players. Historical injury and depth-chart snapshots are not available, so availability and lineup adjustments are excluded from historical backtest scores. Saved forecast grades are separate from historical backtest metrics and represent actual pregame forecasts.</p></div>
+      </div>}
     </section>}
 
     {activePage==="dashboard" && <section className="hero">
