@@ -146,3 +146,48 @@
 .matchup-vegas-total span{font:8px 'DM Mono',monospace;letter-spacing:.7px;color:#8f9d91;white-space:nowrap}
 .matchup-vegas-total strong{font:700 18px 'Barlow Condensed',sans-serif;color:#eef4eb;font-variant-numeric:tabular-nums}
 @media(max-width:600px){.matchup-vegas-total{min-width:54px;padding:4px 5px}.matchup-vegas-total span{font-size:7px}.matchup-vegas-total strong{font-size:16px}.team-implied-score{font-size:14px!important}}
+
+
+/* Focused workspace navigation */
+.side-menu{position:fixed;z-index:40;left:0;top:0;bottom:0;width:236px;padding:25px 17px 18px;background:#0d141b;border-right:1px solid #26323b;display:flex;flex-direction:column}
+.side-brand{padding:0 8px 28px;border-bottom:1px solid #26323b}
+.side-menu-label{padding:24px 10px 9px;color:#687782;font:9px 'DM Mono',monospace;letter-spacing:1.5px}
+.side-menu-label-spaced{padding-top:25px}
+.side-link{width:100%;display:flex;align-items:center;gap:13px;padding:12px 12px;margin:2px 0;border:1px solid transparent;border-radius:6px;background:transparent;color:#9aa7b0;text-align:left;font-size:12px;font-weight:600;cursor:pointer}
+.side-link>span{width:18px;text-align:center;color:#82909b;font-size:17px}
+.side-link:hover{background:#151f27;color:#eef2ee}
+.side-link-active{background:#1a251e;border-color:#394b32;color:var(--lime)}
+.side-link-active>span{color:var(--lime)}
+.side-menu-spacer{flex:1}
+.side-live{display:flex;align-items:center;gap:8px;padding:15px 8px 3px;border-top:1px solid #26323b;color:#8d9aa3;font:8px 'DM Mono',monospace;letter-spacing:.8px}
+.side-live i{width:6px;height:6px;border-radius:50%;background:var(--lime);box-shadow:0 0 10px #d8f36a66}
+.side-live b{margin-left:auto;color:var(--lime);font-weight:500}
+.side-install{margin:0 0 13px;padding:10px;border:1px solid var(--lime);border-radius:5px;background:var(--lime);color:#11170b;font:600 9px 'DM Mono',monospace;letter-spacing:.8px}
+.app-shell{max-width:1580px;margin:0 auto 0 236px;padding:0 44px}
+.top-nav{justify-content:flex-end}
+.mobile-menu-trigger{display:none}
+.mobile-brand{display:none}
+.model-menu-panel{padding:12px 0 48px;max-width:1200px}
+.workspace-placeholder{min-height:62vh;padding:55px 0;max-width:720px}
+.workspace-placeholder h1{font:800 54px/.95 'Barlow Condensed',sans-serif;text-transform:uppercase;margin:13px 0}
+.workspace-placeholder>p{max-width:620px;color:#9aa7b0;font-size:13px;line-height:1.8}
+.workspace-placeholder-card{display:grid;gap:8px;margin-top:28px;padding:19px;border:1px solid #2a3941;border-radius:7px;background:#111a21}
+.workspace-placeholder-card strong{color:var(--lime);font:10px 'DM Mono',monospace;letter-spacing:1px}
+.workspace-placeholder-card span{color:#9aa7b0;font-size:12px;line-height:1.6}
+.side-menu-backdrop{display:none}
+@media(max-width:850px){.app-shell{margin-left:236px;padding:0 24px}}
+@media(max-width:600px){
+ .side-menu{width:min(290px,84vw);transform:translateX(-105%);transition:transform .22s ease;box-shadow:20px 0 60px #0008}
+ .side-menu-open{transform:translateX(0)}
+ .side-menu-backdrop{display:block;position:fixed;z-index:35;inset:0;border:0;background:#0009}
+ .app-shell{margin:0;padding:0 14px}
+ .top-nav{height:65px;justify-content:flex-start;gap:12px}
+ .mobile-menu-trigger{display:grid;place-items:center;width:36px;height:36px;border:1px solid #34414a;border-radius:6px;background:#111a21;color:var(--lime);font-size:18px}
+ .mobile-brand{display:flex}
+ .nav-actions{margin-left:auto}
+ .nav-status{font-size:0}
+ .season-pill{font-size:8px}
+ .model-lab-heading{margin-top:20px}
+ .workspace-placeholder{min-height:60vh;padding:35px 3px}
+ .workspace-placeholder h1{font-size:45px}
+}
