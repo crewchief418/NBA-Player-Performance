@@ -143,6 +143,8 @@ export default function Home() {
   const [resultsTab,setResultsTab] = useState<"overview"|"categories"|"players"|"methodology">("overview");
   const [gradedSearch,setGradedSearch] = useState("");
   const [gradedMarket,setGradedMarket] = useState("all");
+  const [labMarket,setLabMarket] = useState("player_points");
+  const [labAdjustment,setLabAdjustment] = useState(0);
   const [expandedGames,setExpandedGames] = useState<Record<number,boolean>>({});
   const [installPrompt,setInstallPrompt] = useState<any>(null);
   const [refreshingInjuries,setRefreshingInjuries] = useState(false);
@@ -203,6 +205,16 @@ export default function Home() {
   const dates = useMemo(()=>[...new Map(rows.map(r=>[r.game_date.slice(0,10),r.game_date])).entries()].map(([key,value])=>({key,value})).sort((a,b)=>a.key.localeCompare(b.key)),[rows]);
   const counts = status?.counts ?? {};
   const totalPlayers = new Set(filtered.map(r=>r.player_id)).size;
+  const labRows = useMemo(()=> (model?.gradedDetails ?? []).filter(row=>row.market_key===labMarket),[model,labMarket]);
+  const labMetrics = useMemo(()=>{
+    const values=labRows.map(row=>({projected:Number(row.projected_mean),actual:Number(row.actual_value)})).filter(x=>Number.isFinite(x.projected)&&Number.isFinite(x.actual));
+    if(!values.length) return {count:0,baselineMae:0,adjustedMae:0,adjustedBias:0};
+    const baselineError=values.reduce((sum,x)=>sum+Math.abs(x.projected-x.actual),0);
+    const adjustedError=values.reduce((sum,x)=>sum+Math.abs(x.projected+labAdjustment-x.actual),0);
+    const adjustedBias=values.reduce((sum,x)=>sum+(x.projected+labAdjustment-x.actual),0)/values.length;
+    return {count:values.length,baselineMae:baselineError/values.length,adjustedMae:adjustedError/values.length,adjustedBias};
+  },[labRows,labAdjustment]);
+
 
   const navigate = (page:"dashboard"|"projections"|"results"|"lab") => { setActivePage(page); setMobileMenuOpen(false); window.scrollTo({top:0,behavior:"smooth"}); };
 
@@ -375,7 +387,27 @@ export default function Home() {
       </section>})}</div>
       : <div className="empty-state"><div className="empty-ball">◎</div><h3>{rows.length ? "No players match that search" : "The next slate is loading"}</h3><p>{rows.length ? "Try a different player name or clear your search." : "Player forecasts will appear here when upcoming games and recent player logs are available."}</p></div>}
     </section>}
-    {activePage==="lab" && <section className="workspace-placeholder"><div className="kicker">MODEL DEVELOPMENT</div><h1>Model Lab</h1><p>Controlled experiments, adjustment testing and version comparisons will live here. We’ll use the saved forecast grades to test changes before they become the production model.</p><div className="workspace-placeholder-card"><strong>BASELINE MODEL</strong><span>Current production model remains unchanged while experiments are evaluated.</span></div></section>}
+    {activePage==="lab" && <section className="model-lab-workspace">
+      <div className="lab-hero"><div><div className="kicker">MODEL DEVELOPMENT · EXPERIMENT SANDBOX</div><h1>Model Lab</h1><p>Test a controlled adjustment against saved forecasts and actual box scores. Experiments are isolated from the live model.</p></div><span className="model-version">LIVE BASELINE v{model?.model?.version ?? "2.0.0"}</span></div>
+      <div className="lab-safety-note"><strong>EXPERIMENT ONLY</strong><span>These results reuse the selected graded sample to explore an adjustment. They are in-sample diagnostics, not proof of future improvement. Nothing here changes production projections.</span></div>
+      <div className="lab-experiment-grid">
+        <section className="lab-control-panel"><div className="lab-panel-kicker">EXPERIMENT 01</div><h2>Bias adjustment test</h2><p>Add or subtract a fixed amount from every saved projection in one stat category, then compare the resulting error.</p>
+          <label className="lab-field">PROP CATEGORY<select value={labMarket} onChange={e=>setLabMarket(e.target.value)}>{(model?.savedForecasts ?? []).map(item=><option key={item.market_key} value={item.market_key}>{item.market_key.replaceAll("_"," ").toUpperCase()}</option>)}</select></label>
+          <div className="lab-adjustment-heading"><label htmlFor="lab-adjustment">PROJECTION ADJUSTMENT</label><strong>{labAdjustment>0?"+":""}{labAdjustment.toFixed(1)}</strong></div>
+          <input id="lab-adjustment" className="lab-range" type="range" min="-3" max="3" step="0.1" value={labAdjustment} onChange={e=>setLabAdjustment(Number(e.target.value))}/>
+          <div className="lab-range-labels"><span>−3.0 LOWER</span><span>NO CHANGE</span><span>+3.0 HIGHER</span></div>
+          <button className="lab-reset" type="button" onClick={()=>setLabAdjustment(0)}>RESET EXPERIMENT</button>
+        </section>
+        <section className="lab-results-panel"><div className="lab-panel-kicker">SAMPLE RESULTS</div><h2>{labMetrics.count.toLocaleString()} graded forecasts</h2><p>{labMarket.replaceAll("_"," ").toUpperCase()} · saved pregame projections</p>
+          <div className="lab-metric-grid"><div><span>BASELINE MAE</span><strong>{labMetrics.count?labMetrics.baselineMae.toFixed(2):"—"}</strong></div><div><span>EXPERIMENT MAE</span><strong>{labMetrics.count?labMetrics.adjustedMae.toFixed(2):"—"}</strong></div><div><span>MAE CHANGE</span><strong className={labMetrics.adjustedMae<labMetrics.baselineMae?"positive-change":labMetrics.adjustedMae>labMetrics.baselineMae?"negative-change":""}>{labMetrics.count?(labMetrics.adjustedMae-labMetrics.baselineMae>0?"+":"")+(labMetrics.adjustedMae-labMetrics.baselineMae).toFixed(2):"—"}</strong></div><div><span>ADJUSTED BIAS</span><strong>{labMetrics.count?(labMetrics.adjustedBias>0?"+":"")+labMetrics.adjustedBias.toFixed(2):"—"}</strong></div></div>
+          <div className="lab-verdict">{!labMetrics.count?"No saved grades are available for this category yet.":labMetrics.adjustedMae<labMetrics.baselineMae?"This adjustment lowers MAE on the selected sample. Test it on additional dates before considering promotion.":labMetrics.adjustedMae>labMetrics.baselineMae?"This adjustment increases MAE on the selected sample.":"This adjustment does not change MAE on the selected sample."}</div>
+        </section>
+      </div>
+      <section className="lab-detail-panel"><div className="lab-detail-heading"><div><div className="lab-panel-kicker">PLAYER-LEVEL IMPACT</div><h2>What changed?</h2><p>Player-by-player comparison for this experiment.</p></div><span>{labMetrics.count} FORECASTS</span></div>
+        {labRows.length ? <div className="backtest-table-wrap lab-table-wrap"><table className="backtest-table"><thead><tr><th>PLAYER</th><th>GAME</th><th>PROJECTED</th><th>ADJUSTED</th><th>ACTUAL</th><th>BASE MAE</th><th>TEST MAE</th></tr></thead><tbody>{labRows.slice(0,300).map(row=>{const projected=Number(row.projected_mean),actual=Number(row.actual_value),base=Math.abs(projected-actual),tested=Math.abs(projected+labAdjustment-actual);return <tr key={row.projection_id}><td>{row.full_name}</td><td>{row.away_team}@{row.home_team}</td><td>{projected.toFixed(1)}</td><td>{(projected+labAdjustment).toFixed(1)}</td><td>{actual.toFixed(1)}</td><td>{base.toFixed(1)}</td><td className={tested<base?"positive-change":tested>base?"negative-change":""}>{tested.toFixed(1)}</td></tr>})}</tbody></table></div> : <p className="model-lab-empty">Run Update Game Results in Model Results after completed games to build an experiment sample.</p>}
+      </section>
+      <div className="lab-next-step"><strong>NEXT: MULTI-SLATE VALIDATION</strong><span>When more game dates are graded, the next lab upgrade will calibrate on older dates and reserve newer dates for an untouched holdout test before any experiment can be promoted.</span></div>
+    </section>}
     <footer className="site-footer"><span>COURTSIDE <b>PLAYER PERFORMANCE MODEL</b></span><span>INDEPENDENT FORECASTS · BUILT ON PLAYER HISTORY</span></footer>
   </main></>;
 }
