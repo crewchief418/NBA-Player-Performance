@@ -336,7 +336,7 @@ async function importNbaBoxscore(event:EspnEvent,nbaGame:NbaScheduleGame,teamDb:
              AND (metadata->>'roster_team'=$3 OR metadata->>'roster_team' IS NULL))
           ORDER BY CASE WHEN metadata->>'nba_player_id'=$1 THEN 0
                         WHEN metadata->>'roster_team'=$3 THEN 1 ELSE 2 END
-          LIMIT 1`,[nbaId,name.toLowerCase().replace(/[^a-z0-9]/g,""),teamAbbr]);
+          LIMIT 1`,[nbaId,name.toLowerCase().replace(/[^a-z0-9]/g,""),(CANON[raw]??raw)]);
         let playerId:number;
         if(found.rowCount){
           playerId=Number(found.rows[0].id);
