@@ -36,7 +36,7 @@
 .backtest-heading{display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:10px}
 .backtest-heading h3{font:600 18px 'Barlow Condensed',sans-serif;text-transform:uppercase;margin:0 0 3px}
 .backtest-heading p,.backtest-method{font-size:10px;color:#83919c;line-height:1.6;margin:0}
-.backtest-table-wrap{overflow-x:auto;border:1px solid #293640;border-radius:5px}
+.backtest-table-wrap{overflow-x:auto;border:1px solid #293640;border-radius:5px};max-height:560px;overflow-y:auto;overscroll-behavior:contain
 .backtest-table{border-collapse:collapse;width:100%;min-width:520px}
 .backtest-table th{background:#151f28;color:#87949e;font:8px 'DM Mono',monospace;letter-spacing:.8px;text-align:left;padding:11px 13px}
 .backtest-table td{padding:11px 13px;border-top:1px solid #26323b;font:11px 'DM Mono',monospace;color:#dbe1e4}
