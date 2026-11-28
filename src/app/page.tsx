@@ -138,7 +138,8 @@ export default function Home() {
   const [loading,setLoading] = useState(true);
   const [search,setSearch] = useState("");
   const [selectedDate,setSelectedDate] = useState("all");
-  const [modelMenuOpen,setModelMenuOpen] = useState(false);
+  const [activePage,setActivePage] = useState<"dashboard"|"projections"|"results"|"lab">("dashboard");
+  const [mobileMenuOpen,setMobileMenuOpen] = useState(false);
   const [expandedGames,setExpandedGames] = useState<Record<number,boolean>>({});
   const [installPrompt,setInstallPrompt] = useState<any>(null);
   const [refreshingInjuries,setRefreshingInjuries] = useState(false);
@@ -200,14 +201,30 @@ export default function Home() {
   const counts = status?.counts ?? {};
   const totalPlayers = new Set(filtered.map(r=>r.player_id)).size;
 
-  return <main className="app-shell">
+  const navigate = (page:"dashboard"|"projections"|"results"|"lab") => { setActivePage(page); setMobileMenuOpen(false); window.scrollTo({top:0,behavior:"smooth"}); };
+
+  return <>
+    <aside className={mobileMenuOpen ? "side-menu side-menu-open" : "side-menu"}>
+      <a className="brand side-brand" href="#" onClick={()=>navigate("dashboard")}><img className="brand-icon-image" src="/icon.svg" alt="" /><span><b>COURTSIDE</b><small>PLAYER PERFORMANCE</small></span></a>
+      <div className="side-menu-label">WORKSPACE</div>
+      <button className={activePage==="dashboard"?"side-link side-link-active":"side-link"} onClick={()=>navigate("dashboard")}><span>⌂</span>Dashboard</button>
+      <button className={activePage==="projections"?"side-link side-link-active":"side-link"} onClick={()=>navigate("projections")}><span>◎</span>Projections</button>
+      <div className="side-menu-label side-menu-label-spaced">MODEL</div>
+      <button className={activePage==="results"?"side-link side-link-active":"side-link"} onClick={()=>navigate("results")}><span>▤</span>Model Results</button>
+      <button className={activePage==="lab"?"side-link side-link-active":"side-link"} onClick={()=>navigate("lab")}><span>⌁</span>Model Lab</button>
+      <div className="side-menu-spacer"/>
+      {installPrompt && <button className="side-install" onClick={async()=>{await installPrompt.prompt();setInstallPrompt(null);}}>INSTALL APP</button>}
+      <div className="side-live"><i/> LIVE DATASET <b>2026–27</b></div>
+    </aside>
+    {mobileMenuOpen && <button className="side-menu-backdrop" aria-label="Close navigation" onClick={()=>setMobileMenuOpen(false)}/>}
+    <main className="app-shell">
     <header className="top-nav">
-      <a className="brand" href="#"><img className="brand-icon-image" src="/icon.svg" alt="" /><span><b>COURTSIDE</b><small>PLAYER PERFORMANCE MODEL</small></span></a>
-      <nav><a className="nav-active" href="#projections">Projections</a><button className={modelMenuOpen ? "menu-trigger menu-trigger-active" : "menu-trigger"} onClick={()=>setModelMenuOpen(v=>!v)} aria-expanded={modelMenuOpen}>MODEL RESULTS <span>{modelMenuOpen ? "−" : "+"}</span></button></nav>
-      <div className="nav-actions">{installPrompt && <button className="install-button" onClick={async()=>{await installPrompt.prompt();setInstallPrompt(null);}}>INSTALL APP</button>}<div className="nav-status"><i/> LIVE DATASET <span className="season-pill">2026–27</span></div></div>
+      <button className="mobile-menu-trigger" aria-label="Open navigation" onClick={()=>setMobileMenuOpen(true)}>☰</button>
+      <a className="brand mobile-brand" href="#" onClick={()=>navigate("dashboard")}><img className="brand-icon-image" src="/icon.svg" alt="" /><span><b>COURTSIDE</b><small>PLAYER PERFORMANCE MODEL</small></span></a>
+      <div className="nav-actions"><div className="nav-status"><i/> LIVE DATASET <span className="season-pill">2026–27</span></div></div>
     </header>
 
-    {modelMenuOpen && <section className="model-menu-panel" id="model-lab">
+    {activePage==="results" && <section className="model-menu-panel" id="model-lab">
       <div className="model-lab-heading"><div><div className="kicker">UNDER THE HOOD</div><h2>Model results & diagnostics</h2><p>Accuracy checks, saved forecast grades and modeling inputs.</p></div><span className="model-version">VERSION {model?.model?.version ?? "2.0.0"}</span></div>
       <div className="manual-injury-refresh">
         <div><strong>COMPLETED GAME RESULTS</strong><span>Pull completed player box scores from available providers, save actual stats and grade saved forecasts.</span></div>
@@ -287,7 +304,7 @@ export default function Home() {
       </details>
     </section>}
 
-    <section className="hero">
+    {activePage==="dashboard" && <section className="hero">
       <div className="hero-copy">
         <div className="kicker"><span/> THE DAILY BOARD <span className="kicker-line"/></div>
         <h1>Know the player.<br/><em>Know the performance.</em></h1>
@@ -297,14 +314,14 @@ export default function Home() {
       <div className="hero-art" aria-hidden="true"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="ball"><div className="ball-lines"/></div><span className="art-label">PURE<br/>PERFORMANCE</span><span className="art-number">01 / 27</span></div>
     </section>
 
-    <section className="overview-strip">
+    {activePage==="dashboard" && <section className="overview-strip">
       <div><span>PLAYER DATABASE</span><strong>{counts.players?.toLocaleString?.() ?? "—"}</strong><small>PLAYER PROFILES</small></div>
       <div><span>GAME HISTORY</span><strong>{counts.player_game_stats?.toLocaleString?.() ?? "—"}</strong><small>PLAYER BOX SCORES</small></div>
       <div><span>GAMES TRACKED</span><strong>{counts.games?.toLocaleString?.() ?? "—"}</strong><small>2021–22 TO PRESENT</small></div>
       <div className="model-status"><span>MODEL STATUS</span><strong><i/> MODEL v2.0 ACTIVE</strong><small>MINUTES + MATCHUP ADJUSTED</small></div>
     </section>
 
-    <section className="board-section" id="projections">
+    {(activePage==="dashboard" || activePage==="projections") && <section className="board-section" id="projections">
       <div className="section-heading">
         <div><div className="kicker">ON THE COURT</div><h2>Upcoming matchups</h2><p>Explore player forecasts by game. Tap any player to open the full stat profile.</p></div>
         <div className="board-controls"><label className="search-box"><span>⌕</span><input aria-label="Search players" placeholder="Find a player" value={search} onChange={e=>setSearch(e.target.value)}/></label></div>
@@ -327,6 +344,7 @@ export default function Home() {
       </section>})}</div>
       : <div className="empty-state"><div className="empty-ball">◎</div><h3>{rows.length ? "No players match that search" : "The next slate is loading"}</h3><p>{rows.length ? "Try a different player name or clear your search." : "Player forecasts will appear here when upcoming games and recent player logs are available."}</p></div>}
     </section>
+    {activePage==="lab" && <section className="workspace-placeholder"><div className="kicker">MODEL DEVELOPMENT</div><h1>Model Lab</h1><p>Controlled experiments, adjustment testing and version comparisons will live here. We’ll use the saved forecast grades to test changes before they become the production model.</p><div className="workspace-placeholder-card"><strong>BASELINE MODEL</strong><span>Current production model remains unchanged while experiments are evaluated.</span></div></section>}
     <footer className="site-footer"><span>COURTSIDE <b>PLAYER PERFORMANCE MODEL</b></span><span>INDEPENDENT FORECASTS · BUILT ON PLAYER HISTORY</span></footer>
-  </main>;
+  </main></>;
 }
