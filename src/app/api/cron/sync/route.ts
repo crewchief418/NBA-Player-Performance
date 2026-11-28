@@ -631,13 +631,29 @@ export async function GET(request: NextRequest) {
   let gamesWritten = 0, boxscoresImported = 0, playerRowsWritten = 0, rosterPlayers = 0;
   const failures: string[] = [];
   try {
-    const teamPayload = await espn("/teams");
-    const teams: EspnTeam[] = (teamPayload.sports?.[0]?.leagues?.[0]?.teams ?? [])
-      .map(asTeam).filter((t: EspnTeam) => CANON[t.abbreviation]);
-    if (teams.length !== 30) throw new Error(`Expected 30 NBA teams; received ${teams.length}`);
+    let teams: EspnTeam[] = [];
+    try {
+      const teamPayload = await espn("/teams");
+      teams = (teamPayload.sports?.[0]?.leagues?.[0]?.teams ?? [])
+        .map(asTeam).filter((t: EspnTeam) => CANON[t.abbreviation]);
+      if (teams.length !== 30) throw new Error(`Expected 30 NBA teams; received ${teams.length}`);
+    } catch (error) {
+      // ESPN intermittently blocks the league teams endpoint. Reuse the canonical
+      // ESPN team IDs already stored in our database so box-score recovery continues.
+      console.warn("ESPN teams endpoint unavailable; using saved team directory", error);
+      const saved = await pool.query(
+        "SELECT abbreviation,provider_team_id,name FROM teams WHERE provider='espn' AND provider_team_id IS NOT NULL"
+      );
+      teams = saved.rows.map((row:any) => ({
+        id:String(row.provider_team_id),
+        abbreviation:Object.keys(CANON).find(key => CANON[key] === row.abbreviation) ?? row.abbreviation,
+        displayName:String(row.name ?? row.abbreviation)
+      }));
+      if (teams.length !== 30) throw new Error(`ESPN teams unavailable and saved team directory has only ${teams.length} teams`);
+    }
 
     const teamRows = await mapLimit(teams, 6, async team => {
-      const canonical = CANON[team.abbreviation];
+      const canonical = CANON[team.abbreviation] ?? team.abbreviation;
       await pool.query(
         `UPDATE teams SET provider='espn',provider_team_id=$1,name=$2,updated_at=now() WHERE abbreviation=$3`,
         [team.id, team.displayName, canonical]
