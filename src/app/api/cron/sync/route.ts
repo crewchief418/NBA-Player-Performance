@@ -574,7 +574,7 @@ async function importStatsNextBoxscore(event:EspnEvent,teamDb:Map<string,number>
   const home=event.competitors.find(x=>x.homeAway==="home"),away=event.competitors.find(x=>x.homeAway==="away");
   if(!home||!away)throw new Error("Missing home/away teams");
   const homeAbbr=CANON[home.abbr]??home.abbr,awayAbbr=CANON[away.abbr]??away.abbr;
-  const day=new Date(event.date).toISOString().slice(0,10);
+  const day=gameDate(event.date); // StatsNext game pages use the NBA local game date (Mountain), not the UTC calendar date.
   if(!statsNextIndexHtmlPromise)statsNextIndexHtmlPromise=(async()=>{const response=await fetch("https://statsnext.com/nba/games",{headers:{"User-Agent":"Mozilla/5.0 CourtsidePlayerModel/1.0","Accept":"text/html"},cache:"no-store",signal:AbortSignal.timeout(25000)});if(!response.ok)throw new Error("StatsNext index HTTP "+response.status);return response.text();})();
   const indexHtml=await statsNextIndexHtmlPromise;
   const hrefs=[...indexHtml.matchAll(/href=["'](\/nba\/games\/\d{4}-\d{2}-\d{2}-[^"']+)["']/gi)].map(m=>m[1]).filter((v,i,a)=>a.indexOf(v)===i);
