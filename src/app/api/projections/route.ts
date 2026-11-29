@@ -305,6 +305,7 @@ export async function GET() {
         });
       }
     }
+    let savedProjectionRows = 0;
     if (snapshotRows.length) {
       const saveResult = await pool.query(
         `INSERT INTO projections(game_id,player_id,market_id,model_version_id,projected_mean,expected_minutes,feature_snapshot,generated_at)
@@ -320,8 +321,9 @@ export async function GET() {
          ON CONFLICT(game_id,player_id,market_id,model_version_id,generated_at) DO NOTHING`,
         [JSON.stringify(snapshotRows)]
       );
+      savedProjectionRows = saveResult.rowCount ?? 0;
     }
-    return NextResponse.json({projections:result.rows,markets,model:{version:MODEL_VERSION,computed:snapshotRows.length,saved:saveResult?.rowCount ?? 0}});
+    return NextResponse.json({projections:result.rows,markets,model:{version:MODEL_VERSION,computed:snapshotRows.length,saved:savedProjectionRows}});
   } catch (error) {
     console.error("Projection query failed",error);
     return NextResponse.json({projections:[],markets,error:"Projection data is not ready yet."},{status:503});
