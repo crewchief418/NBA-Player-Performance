@@ -321,7 +321,7 @@ async function loadNbaSchedule(events:EspnEvent[]): Promise<NbaScheduleGame[]> {
     for(const match of html.matchAll(pattern)){
       const away=NBA_SLUG_TO_TRICODE[match[1].toLowerCase()];
       const home=NBA_SLUG_TO_TRICODE[match[2].toLowerCase()];
-      if(away&&home)found.push({gameId:match[3],gameDate:day,awayTeam:{teamTricode:away},homeTeam:{teamTricode:home}});
+      if(away&&home)found.push({gameId:match[3],gameDateUTC:day+"T12:00:00Z",awayTeam:{teamTricode:away},homeTeam:{teamTricode:home}});
     }
     return found;
   }));
