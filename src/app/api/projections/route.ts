@@ -310,8 +310,14 @@ export async function GET() {
         `INSERT INTO projections(game_id,player_id,market_id,model_version_id,projected_mean,expected_minutes,feature_snapshot,generated_at)
          SELECT x.game_id,x.player_id,x.market_id,x.model_version_id,x.projected_mean,x.expected_minutes,x.feature_snapshot,date_trunc('minute',now())
          FROM jsonb_to_recordset($1::jsonb) AS x(game_id bigint,player_id bigint,market_id bigint,model_version_id bigint,projected_mean numeric,expected_minutes numeric,feature_snapshot jsonb)
-         ON CONFLICT(game_id,player_id,market_id,model_version_id,generated_at)
-         DO UPDATE SET projected_mean=EXCLUDED.projected_mean,expected_minutes=EXCLUDED.expected_minutes,feature_snapshot=EXCLUDED.feature_snapshot`,
+         WHERE NOT EXISTS (
+           SELECT 1 FROM projections existing
+           WHERE existing.game_id=x.game_id
+             AND existing.player_id=x.player_id
+             AND existing.market_id=x.market_id
+             AND existing.model_version_id=x.model_version_id
+         )
+         ON CONFLICT(game_id,player_id,market_id,model_version_id,generated_at) DO NOTHING`,
         [JSON.stringify(snapshotRows)]
       );
     }
