@@ -279,17 +279,55 @@ export async function forceAvailabilityRefresh() {
 
 
 async function nbaJson(url: string) {
-  const response = await fetch(url, {headers:{"User-Agent":"CourtsidePlayerModel/1.0","Accept":"application/json"},cache:"no-store",signal:AbortSignal.timeout(25000)});
+  const response = await fetch(url, {headers:{
+    "User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Accept":"application/json,text/plain,*/*","Origin":"https://www.nba.com","Referer":"https://www.nba.com/"
+  },cache:"no-store",signal:AbortSignal.timeout(25000)});
   if (!response.ok) throw new Error(`NBA feed ${response.status} at ${url}`);
   return response.json();
 }
 type NbaScheduleGame = {gameId:string;gameDateUTC?:string;gameDate?:string;homeTeam?:{teamTricode?:string};awayTeam?:{teamTricode?:string}};
-async function loadNbaSchedule(): Promise<NbaScheduleGame[]> {
-  const payload = await nbaJson("https://cdn.nba.com/static/json/staticData/scheduleLeagueV2.json");
-  const games = (payload?.leagueSchedule?.gameDates ?? []).flatMap((d:any)=>Array.isArray(d.games)?d.games:[]);
-  const valid = games.filter((g:any)=>/^\d{10}$/.test(String(g.gameId??"")));
-  if (!valid.length) throw new Error("NBA official schedule returned no games");
-  return valid;
+const NBA_SLUG_TO_TRICODE:Record<string,string> = {
+  atl:"ATL",bos:"BOS",bkn:"BRK",brk:"BRK",cha:"CHO",cho:"CHO",chi:"CHI",cle:"CLE",
+  dal:"DAL",den:"DEN",det:"DET",gs:"GSW",gsw:"GSW",hou:"HOU",ind:"IND",lac:"LAC",
+  lal:"LAL",mem:"MEM",mia:"MIA",mil:"MIL",min:"MIN",no:"NOP",nop:"NOP",ny:"NYK",
+  nyk:"NYK",okc:"OKC",orl:"ORL",phi:"PHI",phx:"PHO",pho:"PHO",por:"POR",sac:"SAC",
+  sa:"SAS",sas:"SAS",tor:"TOR",uta:"UTA",utah:"UTA",wsh:"WAS",was:"WAS"
+};
+async function loadNbaSchedule(events:EspnEvent[]): Promise<NbaScheduleGame[]> {
+  let primaryError="";
+  try {
+    const payload = await nbaJson("https://cdn.nba.com/static/json/staticData/scheduleLeagueV2.json");
+    const games = (payload?.leagueSchedule?.gameDates ?? []).flatMap((d:any)=>Array.isArray(d.games)?d.games:[]);
+    const valid = games.filter((g:any)=>/^\d{10}$/.test(String(g.gameId??"")));
+    if (valid.length) return valid;
+    primaryError="official schedule returned no games";
+  } catch(error) {
+    primaryError=error instanceof Error?error.message:String(error);
+  }
+  // The static schedule CDN is intermittently blocked. NBA.com’s public games
+  // pages still expose the official NBA game IDs needed by the live box-score API.
+  const dates=[...new Set(events.map(e=>gameDate(e.date)))];
+  const results=await Promise.all(dates.map(async day=>{
+    const url="https://www.nba.com/games?date="+day;
+    const response=await fetch(url,{headers:{
+      "User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      "Accept":"text/html,application/xhtml+xml","Referer":"https://www.nba.com/"
+    },cache:"no-store",signal:AbortSignal.timeout(25000)});
+    if(!response.ok)throw new Error("NBA.com games page HTTP "+response.status+" for "+day);
+    const html=await response.text();
+    const found:NbaScheduleGame[]=[];
+    const pattern=/href=["'](?:https?:\/\/www\.nba\.com)?\/game\/([a-z]{2,4})-(?:vs|at)-([a-z]{2,4})-(\d{10})\/box-score/gi;
+    for(const match of html.matchAll(pattern)){
+      const away=NBA_SLUG_TO_TRICODE[match[1].toLowerCase()];
+      const home=NBA_SLUG_TO_TRICODE[match[2].toLowerCase()];
+      if(away&&home)found.push({gameId:match[3],gameDate:day,awayTeam:{teamTricode:away},homeTeam:{teamTricode:home}});
+    }
+    return found;
+  }));
+  const fallback=results.flat().filter((g,i,a)=>a.findIndex(x=>x.gameId===g.gameId)===i);
+  if(!fallback.length)throw new Error("NBA schedule CDN failed ("+primaryError+"); NBA.com games-page fallback found no game IDs for "+dates.join(", "));
+  return fallback;
 }
 function findNbaGame(event:EspnEvent,schedule:NbaScheduleGame[]) {
   const home=event.competitors.find(x=>x.homeAway==="home"), away=event.competitors.find(x=>x.homeAway==="away");
