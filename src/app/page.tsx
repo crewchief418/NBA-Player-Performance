@@ -178,7 +178,7 @@ export default function Home() {
   useEffect(() => {
     let active = true;
     const refreshScoreboard = async () => {
-      const dateKeys = [...new Set(rows.map(row => row.game_date.slice(0,10)))];
+      const dateKeys = [...new Set(rows.map(row => row.game_date.slice(0,10)))].sort().slice(0,14);
       if (!dateKeys.length) return;
       try {
         const response = await fetch("/api/scoreboard?dates=" + dateKeys.map(date => date.replace(/-/g,"")).join(","));
@@ -371,7 +371,7 @@ export default function Home() {
       </div>
       <div className="date-filter"><button className={selectedDate==="all"?"selected":""} onClick={()=>setSelectedDate("all")}>ALL GAMES</button>{dates.map(d=><button key={d.key} className={selectedDate===d.key?"selected":""} onClick={()=>setSelectedDate(d.key)}>{dateLabel(d.value,{weekday:"short",month:"short",day:"numeric"}).toUpperCase()}</button>)}</div>
       {loading ? <div className="loading-state"><div className="loader"/>Building the player board…</div>
-      : games.length ? <div className="game-list">{games.map(game=>{ const liveStatus=scoreboard.find(item=>item.date===game.date.slice(0,10) && item.home===game.home && item.away===game.away); const hasVegasProjection=typeof liveStatus?.total==="number" && typeof liveStatus?.spread==="number"; const awayImplied=hasVegasProjection ? (liveStatus!.total!+liveStatus!.spread!)/2 : null; const homeImplied=hasVegasProjection ? (liveStatus!.total!-liveStatus!.spread!)/2 : null; const formatVegasScore=(score:number)=>Number.isInteger(score)?String(score):score.toFixed(1); return <section className="game-card" key={game.gameId}>
+      : games.length ? <div className="game-list">{games.map(game=>{ const normalizeCode=(value:string)=>({PHX:"PHO",GS:"GSW",NO:"NOP",NOH:"NOP",SA:"SAS",NY:"NYK",WSH:"WAS",BKN:"BRK",NJN:"BRK",CHA:"CHO",UTH:"UTA",UTAH:"UTA"} as Record<string,string>)[value.trim().toUpperCase()] ?? value.trim().toUpperCase(); const liveStatus=scoreboard.find(item=>item.date.slice(0,10)===game.date.slice(0,10) && normalizeCode(item.home)===normalizeCode(game.home) && normalizeCode(item.away)===normalizeCode(game.away)); const hasVegasProjection=typeof liveStatus?.total==="number" && typeof liveStatus?.spread==="number"; const awayImplied=hasVegasProjection ? (liveStatus!.total!+liveStatus!.spread!)/2 : null; const homeImplied=hasVegasProjection ? (liveStatus!.total!-liveStatus!.spread!)/2 : null; const formatVegasScore=(score:number)=>Number.isInteger(score)?String(score):score.toFixed(1); return <section className="game-card" key={game.gameId}>
         <button type="button" className="game-header game-header-toggle" onClick={()=>setExpandedGames(v=>({...v,[game.gameId]:!v[game.gameId]}))} aria-expanded={!!expandedGames[game.gameId]}>
           <div className="game-date"><strong>{dateLabel(game.date,{weekday:"short",month:"short",day:"numeric"})}</strong><span>{tipoffLabel(game.tipoff)} MT</span>{liveStatus?.state==="live" && <span className="game-status-badge game-status-live"><i/>Live</span>}{liveStatus?.state==="final" && <span className="game-status-badge game-status-final">Final</span>}</div>
           <div className="matchup">
