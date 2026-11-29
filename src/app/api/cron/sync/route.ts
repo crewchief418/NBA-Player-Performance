@@ -453,12 +453,32 @@ async function importBoxscore(event: EspnEvent, teamDb: Map<string, number>, gam
       const sideAbbr = CANON[rawAbbr] ?? rawAbbr;
       const providerTeamId = String(side.team?.id ?? side.teamId ?? side.id ?? "");
       const teamName = String(side.team?.displayName ?? side.team?.name ?? side.displayName ?? "");
+      const normalizedTeamName = teamName.toLowerCase().replace(/[^a-z0-9]/g, "");
+      const TEAM_NAMES: Record<string,string> = {
+        atl:"ATL", atlantahawks:"ATL", bos:"BOS", bostonceltics:"BOS",
+        brk:"BRK", bkn:"BRK", brooklynnets:"BRK", cho:"CHO", cha:"CHO", charlottehornets:"CHO",
+        chi:"CHI", chicagobulls:"CHI", cle:"CLE", clevelandcavaliers:"CLE",
+        dal:"DAL", dallasmavericks:"DAL", den:"DEN", denvernuggets:"DEN",
+        det:"DET", detroitpistons:"DET", gsw:"GSW", gs:"GSW", goldenstatewarriors:"GSW",
+        hou:"HOU", houstonrockets:"HOU", ind:"IND", indianapacers:"IND",
+        lac:"LAC", laclippers:"LAC", lal:"LAL", losangeleslakers:"LAL",
+        mem:"MEM", memphisgrizzlies:"MEM", mia:"MIA", miamiheat:"MIA",
+        mil:"MIL", milwaukeebucks:"MIL", min:"MIN", minnesotatimberwolves:"MIN",
+        nop:"NOP", neworleanspelicans:"NOP", nyk:"NYK", newyorkknicks:"NYK",
+        okc:"OKC", oklahomacitythunder:"OKC", orl:"ORL", orlandomagic:"ORL",
+        phi:"PHI", philadelphia76ers:"PHI", pho:"PHO", phx:"PHO", phoenixsuns:"PHO",
+        por:"POR", portlandtrailblazers:"POR", sac:"SAC", sacramentokings:"SAC",
+        sas:"SAS", sanantoniospurs:"SAS", tor:"TOR", torontoraptors:"TOR",
+        uta:"UTA", utahjazz:"UTA", was:"WAS", wsh:"WAS", washingtonwizards:"WAS"
+      };
+      const nameAbbr = TEAM_NAMES[normalizedTeamName] ?? CANON[teamName.toUpperCase()];
       const nameMatch = [home, away].find(x => {
         const abbr = CANON[x.abbr] ?? x.abbr;
-        return abbr === sideAbbr || String(x.team_id) === providerTeamId ||
-          teamName.toLowerCase().includes(abbr.toLowerCase());
+        return abbr === sideAbbr || abbr === nameAbbr || String(x.team_id) === providerTeamId;
       });
-      const teamId = teamDb.get(sideAbbr) ?? providerTeamIdToDb.get(providerTeamId) ??
+      const resolvedAbbr = sideAbbr || nameAbbr ||
+        (nameMatch ? (CANON[nameMatch.abbr] ?? nameMatch.abbr) : "");
+      const teamId = teamDb.get(resolvedAbbr) ?? providerTeamIdToDb.get(providerTeamId) ??
         (nameMatch ? teamDb.get(CANON[nameMatch.abbr] ?? nameMatch.abbr) : undefined);
       const opponentId = teamId === homeDb ? awayDb : homeDb;
       if (!teamId) continue;
@@ -574,12 +594,14 @@ async function importStatsNextBoxscore(event:EspnEvent,teamDb:Map<string,number>
   const home=event.competitors.find(x=>x.homeAway==="home"),away=event.competitors.find(x=>x.homeAway==="away");
   if(!home||!away)throw new Error("Missing home/away teams");
   const homeAbbr=CANON[home.abbr]??home.abbr,awayAbbr=CANON[away.abbr]??away.abbr;
-  const day=new Date(event.date).toISOString().slice(0,10);
+  const utcDay=new Date(event.date).toISOString().slice(0,10);
+  const localDay=new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(event.date));
+  const gameDays=[...new Set([localDay,utcDay])];
   if(!statsNextIndexHtmlPromise)statsNextIndexHtmlPromise=(async()=>{const response=await fetch("https://statsnext.com/nba/games",{headers:{"User-Agent":"Mozilla/5.0 CourtsidePlayerModel/1.0","Accept":"text/html"},cache:"no-store",signal:AbortSignal.timeout(25000)});if(!response.ok)throw new Error("StatsNext index HTTP "+response.status);return response.text();})();
   const indexHtml=await statsNextIndexHtmlPromise;
   const hrefs=[...indexHtml.matchAll(/href=["'](\/nba\/games\/\d{4}-\d{2}-\d{2}-[^"']+)["']/gi)].map(m=>m[1]).filter((v,i,a)=>a.indexOf(v)===i);
-  const candidates=hrefs.filter(h=>h.includes("/"+day+"-"));
-  if(!candidates.length)throw new Error("StatsNext has no game pages for UTC date "+day);
+  const candidates=hrefs.filter(h=>gameDays.some(day=>h.includes("/"+day+"-")));
+  if(!candidates.length)throw new Error("StatsNext has no game pages for local/UTC dates "+gameDays.join(" or "));
   let selected:any[]|null=null,selectedUrl="";
   for(let i=0;i<candidates.length;i+=4){
     const batch=await Promise.all(candidates.slice(i,i+4).map(async href=>{
