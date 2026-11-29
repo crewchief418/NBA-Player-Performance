@@ -444,7 +444,7 @@ function findBoxscorePlayers(payload: any): any[] {
   return walk(payload) ?? [];
 }
 
-async function importBoxscore(event: EspnEvent, teamDb: Map<string, number>, gameDb: Map<string, number>) {
+async function importBoxscore(event: EspnEvent, teamDb: Map<string, number>, teamProviderDb: Map<string, number>, gameDb: Map<string, number>) {
   let summary: any = await espn("/summary", { event: event.id });
   let boxTeams = findBoxscorePlayers(summary);
   let boxscoreSource = "site-summary";
@@ -469,17 +469,14 @@ async function importBoxscore(event: EspnEvent, teamDb: Map<string, number>, gam
   const home = sides.find(x => x.homeAway === "home");
   const away = sides.find(x => x.homeAway === "away");
   if (!home || !away) throw new Error(`Missing home/away for ${event.id}`);
-  const homeAbbr = CANON[home.abbr] ?? home.abbr;
-  const awayAbbr = CANON[away.abbr] ?? away.abbr;
-  const homeDb = teamDb.get(homeAbbr);
-  const awayDb = teamDb.get(awayAbbr);
-  if (!homeDb || !awayDb) throw new Error(`Unknown team for ${event.id}`);
-  // CDN player-boxscore team objects sometimes contain only the ESPN team ID,
-  // not an abbreviation. Resolve both forms so those rows are not silently skipped.
-  const providerTeamIdToDb = new Map<string, number>([
-    [String(home.team_id), homeDb],
-    [String(away.team_id), awayDb]
-  ]);
+  // ESPN IDs are the canonical join keys. Never infer a team from a name
+  // when ESPN already supplies its team ID.
+  const homeDb = teamProviderDb.get(String(home.team_id));
+  const awayDb = teamProviderDb.get(String(away.team_id));
+  if (!homeDb || !awayDb) {
+    throw new Error(`ESPN team ID mapping missing for game ${event.id}: home=${home.team_id}, away=${away.team_id}`);
+  }
+  if (!gameDb.has(event.id)) throw new Error(`ESPN game ID ${event.id} is not mapped to a database game`);
 
   // boxTeams was extracted from either the Site API summary or CDN payload above.
   let written = 0;
@@ -487,39 +484,10 @@ async function importBoxscore(event: EspnEvent, teamDb: Map<string, number>, gam
   try {
     await client.query("BEGIN");
     for (const side of boxTeams) {
-      const rawAbbr = String(side.team?.abbreviation ?? side.abbreviation ?? side.teamAbbreviation ?? "");
-      const sideAbbr = CANON[rawAbbr] ?? rawAbbr;
       const providerTeamId = String(side.team?.id ?? side.teamId ?? side.id ?? "");
-      const teamName = String(side.team?.displayName ?? side.team?.name ?? side.displayName ?? "");
-      const normalizedTeamName = teamName.toLowerCase().replace(/[^a-z0-9]/g, "");
-      const TEAM_NAMES: Record<string,string> = {
-        atl:"ATL", atlantahawks:"ATL", bos:"BOS", bostonceltics:"BOS",
-        brk:"BRK", bkn:"BRK", brooklynnets:"BRK", cho:"CHO", cha:"CHO", charlottehornets:"CHO",
-        chi:"CHI", chicagobulls:"CHI", cle:"CLE", clevelandcavaliers:"CLE",
-        dal:"DAL", dallasmavericks:"DAL", den:"DEN", denvernuggets:"DEN",
-        det:"DET", detroitpistons:"DET", gsw:"GSW", gs:"GSW", goldenstatewarriors:"GSW",
-        hou:"HOU", houstonrockets:"HOU", ind:"IND", indianapacers:"IND",
-        lac:"LAC", laclippers:"LAC", lal:"LAL", losangeleslakers:"LAL",
-        mem:"MEM", memphisgrizzlies:"MEM", mia:"MIA", miamiheat:"MIA",
-        mil:"MIL", milwaukeebucks:"MIL", min:"MIN", minnesotatimberwolves:"MIN",
-        nop:"NOP", neworleanspelicans:"NOP", nyk:"NYK", newyorkknicks:"NYK",
-        okc:"OKC", oklahomacitythunder:"OKC", orl:"ORL", orlandomagic:"ORL",
-        phi:"PHI", philadelphia76ers:"PHI", pho:"PHO", phx:"PHO", phoenixsuns:"PHO",
-        por:"POR", portlandtrailblazers:"POR", sac:"SAC", sacramentokings:"SAC",
-        sas:"SAS", sanantoniospurs:"SAS", tor:"TOR", torontoraptors:"TOR",
-        uta:"UTA", utahjazz:"UTA", was:"WAS", wsh:"WAS", washingtonwizards:"WAS"
-      };
-      const nameAbbr = TEAM_NAMES[normalizedTeamName] ?? CANON[teamName.toUpperCase()];
-      const nameMatch = [home, away].find(x => {
-        const abbr = CANON[x.abbr] ?? x.abbr;
-        return abbr === sideAbbr || abbr === nameAbbr || String(x.team_id) === providerTeamId;
-      });
-      const resolvedAbbr = sideAbbr || nameAbbr ||
-        (nameMatch ? (CANON[nameMatch.abbr] ?? nameMatch.abbr) : "");
-      const teamId = teamDb.get(resolvedAbbr) ?? providerTeamIdToDb.get(providerTeamId) ??
-        (nameMatch ? teamDb.get(CANON[nameMatch.abbr] ?? nameMatch.abbr) : undefined);
+      const teamId = teamProviderDb.get(providerTeamId);
+      if (!teamId) throw new Error(`Unmapped ESPN team ID ${providerTeamId} in game ${event.id}`);
       const opponentId = teamId === homeDb ? awayDb : homeDb;
-      if (!teamId) continue;
       const categories = Array.isArray(side.statistics) ? side.statistics
         : Array.isArray(side.statistics?.categories) ? side.statistics.categories
         : Array.isArray(side.stats) ? side.stats : [];
@@ -720,8 +688,12 @@ export async function GET(request: NextRequest) {
       );
       return { ...team, canonical };
     });
-    const teamDbResult = await pool.query("SELECT id,abbreviation FROM teams");
+    const teamDbResult = await pool.query("SELECT id,abbreviation,provider_team_id FROM teams WHERE provider='espn'");
     const teamDb = new Map<string,number>(teamDbResult.rows.map((r:any) => [r.abbreviation, Number(r.id)]));
+    const teamProviderDb = new Map<string,number>(teamDbResult.rows
+      .filter((r:any) => r.provider_team_id)
+      .map((r:any) => [String(r.provider_team_id), Number(r.id)]));
+    if (teamProviderDb.size !== 30) throw new Error(`Expected 30 ESPN team ID mappings; found ${teamProviderDb.size}`);
 
     let events: EspnEvent[] = [];
     try {
@@ -817,29 +789,16 @@ export async function GET(request: NextRequest) {
       existingLogs.rows.map((r:any) => [String(r.provider_game_id), Number(r.stat_count)])
     );
     const recentFinals = recentFinalEvents.filter(e => (statCounts.get(e.id) ?? 0) < 15);
-    let nbaSchedule:NbaScheduleGame[]=[];
-    try{nbaSchedule=await loadNbaSchedule();}catch(error){failures.push("NBA schedule unavailable: "+(error instanceof Error?error.message:String(error)));}
+    // ESPN is the single source of truth for schedules, game IDs, team IDs,
+    // player IDs and box scores. CDN is only an alternate ESPN delivery endpoint.
     const boxResults = await mapLimit(recentFinals, 3, async event => {
-      const nbaGame=findNbaGame(event,nbaSchedule);
-      try{
-        if(!nbaGame) throw new Error("No matching NBA game ID in official schedule");
-        const count=await importNbaBoxscore(event,nbaGame,teamDb,gameDb);
+      try {
+        const count = await importBoxscore(event, teamDb, teamProviderDb, gameDb);
+        if (count < 10) throw new Error(`ESPN returned only ${count} mapped player rows`);
         return {ok:true,count};
-      }catch(nbaError){
-        try{
-          const count=await importBoxscore(event,teamDb,gameDb);
-          if(count===0) throw new Error("ESPN fallback returned no mapped player rows");
-          return {ok:true,count};
-        }catch(espnError){
-          try{
-            const count=await importStatsNextBoxscore(event,teamDb,gameDb);
-            if(count===0)throw new Error("StatsNext returned no mapped player rows");
-            return {ok:true,count};
-          }catch(statsNextError){
-            failures.push(`Game ${event.id}: NBA: ${nbaError instanceof Error?nbaError.message:String(nbaError)} | ESPN: ${espnError instanceof Error?espnError.message:String(espnError)} | StatsNext: ${statsNextError instanceof Error?statsNextError.message:String(statsNextError)}`);
-            return {ok:false,count:0};
-          }
-        }
+      } catch (error) {
+        failures.push(`Game ${event.id}: ESPN box-score import failed: ${error instanceof Error ? error.message : String(error)}`);
+        return {ok:false,count:0};
       }
     });
     for (const result of boxResults) if (result.ok) {
