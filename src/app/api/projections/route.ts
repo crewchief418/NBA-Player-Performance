@@ -306,7 +306,7 @@ export async function GET() {
       }
     }
     if (snapshotRows.length) {
-      await pool.query(
+      const saveResult = await pool.query(
         `INSERT INTO projections(game_id,player_id,market_id,model_version_id,projected_mean,expected_minutes,feature_snapshot,generated_at)
          SELECT x.game_id,x.player_id,x.market_id,x.model_version_id,x.projected_mean,x.expected_minutes,x.feature_snapshot,date_trunc('minute',now())
          FROM jsonb_to_recordset($1::jsonb) AS x(game_id bigint,player_id bigint,market_id bigint,model_version_id bigint,projected_mean numeric,expected_minutes numeric,feature_snapshot jsonb)
@@ -321,7 +321,7 @@ export async function GET() {
         [JSON.stringify(snapshotRows)]
       );
     }
-    return NextResponse.json({projections:result.rows,markets,model:{version:MODEL_VERSION,saved:snapshotRows.length}});
+    return NextResponse.json({projections:result.rows,markets,model:{version:MODEL_VERSION,computed:snapshotRows.length,saved:saveResult?.rowCount ?? 0}});
   } catch (error) {
     console.error("Projection query failed",error);
     return NextResponse.json({projections:[],markets,error:"Projection data is not ready yet."},{status:503});
