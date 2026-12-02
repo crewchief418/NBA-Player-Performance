@@ -68,7 +68,7 @@ function minutes(value: unknown): number | null {
   const raw = displayValue(value);
   if (raw === null || raw === undefined || raw === "" || raw === "--" || raw === "DNP") return null;
   const s = String(raw).trim();
-  const iso = s.match(/^PT(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+(?:\\.\\d+)?)S)?$/i);
+  const iso = s.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$/i);
   if (iso) {
     const total = Number(iso[1] ?? 0) * 60 + Number(iso[2] ?? 0) + Number(iso[3] ?? 0) / 60;
     return Number.isFinite(total) && total >= 0 && total <= 70 ? total : null;
