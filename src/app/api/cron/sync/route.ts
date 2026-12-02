@@ -68,6 +68,11 @@ function minutes(value: unknown): number | null {
   const raw = displayValue(value);
   if (raw === null || raw === undefined || raw === "" || raw === "--" || raw === "DNP") return null;
   const s = String(raw).trim();
+  const iso = s.match(/^PT(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+(?:\\.\\d+)?)S)?$/i);
+  if (iso) {
+    const total = Number(iso[1] ?? 0) * 60 + Number(iso[2] ?? 0) + Number(iso[3] ?? 0) / 60;
+    return Number.isFinite(total) && total >= 0 && total <= 70 ? total : null;
+  }
   if (s.includes(":")) {
     const [m, sec] = s.split(":").map(Number);
     return Number.isFinite(m) && Number.isFinite(sec) ? m + sec/60 : null;
@@ -488,26 +493,46 @@ async function importBoxscore(event: EspnEvent, teamDb: Map<string, number>, tea
       const teamId = teamProviderDb.get(providerTeamId);
       if (!teamId) throw new Error(`Unmapped ESPN team ID ${providerTeamId} in game ${event.id}`);
       const opponentId = teamId === homeDb ? awayDb : homeDb;
-      const categories = Array.isArray(side.statistics) ? side.statistics
-        : Array.isArray(side.statistics?.categories) ? side.statistics.categories
+      const rawStatistics = side.statistics;
+      let categories: any[] = Array.isArray(rawStatistics) ? rawStatistics
+        : Array.isArray(rawStatistics?.categories) ? rawStatistics.categories
         : Array.isArray(side.stats) ? side.stats : [];
+      // ESPN has served both category-grouped box scores and player-row
+      // box scores. Normalize the latter into the same category pipeline.
+      if (!categories.length && rawStatistics && typeof rawStatistics === "object" &&
+          (Array.isArray(rawStatistics.athletes) || Array.isArray(rawStatistics.players) || Array.isArray(rawStatistics.entries))) {
+        categories = [rawStatistics];
+      }
+      if (!categories.length && Array.isArray(side.athletes)) categories = [{athletes:side.athletes,labels:side.labels ?? side.keys}];
+      if (!categories.length && Array.isArray(side.players)) categories = [{athletes:side.players,labels:side.labels ?? side.keys}];
+      if (categories.length && categories.every((item:any) => item && (item.athlete || item.player || item.athleteId || item.playerId))) {
+        categories = [{athletes:categories,labels:side.labels ?? side.keys}];
+      }
       for (const category of categories) {
-        const rawLabels = category.labels ?? category.keys ?? category.names ?? category.displayNames ?? [];
+        const rawLabels = category.labels ?? category.keys ?? category.names ?? category.displayNames ?? category.headers ?? [];
         const labels: string[] = Array.isArray(rawLabels)
           ? rawLabels.map((x: any) => String(displayValue(x) ?? x))
           : Object.keys(rawLabels ?? {});
-        const athleteRows = category.athletes ?? category.players ?? category.entries ?? [];
+        let athleteRows = category.athletes ?? category.players ?? category.entries ?? category.items ?? [];
+        if (!Array.isArray(athleteRows)) athleteRows = [];
+        if (!athleteRows.length && (category.athlete || category.player || category.athleteId || category.playerId)) athleteRows = [category];
         for (const athleteRow of athleteRows) {
           const athlete = athleteRow.athlete ?? athleteRow.player ?? athleteRow;
-          const playerProviderId = String(athlete.id ?? athleteRow.athleteId ?? athleteRow.playerId ?? "");
+          const playerProviderId = String(athlete.id ?? athleteRow.athleteId ?? athleteRow.playerId ?? athlete.uid ?? "");
           if (!playerProviderId || athleteRow.didNotPlay || athleteRow.reason || athleteRow.didNotPlayReason) continue;
           const stats: Record<string,string> = {};
-          const rawStats = athleteRow.stats ?? athleteRow.statistics ?? athleteRow.values ?? {};
+          const rawStats = athleteRow.stats ?? athleteRow.statistics ?? athleteRow.values ?? athleteRow.statValues ?? {};
+          const fallbackLabels = ["MIN","FG","3PT","FT","OREB","DREB","REB","AST","STL","BLK","TO","PF","+/-","PTS"];
           if (Array.isArray(rawStats)) {
             rawStats.forEach((value: unknown, i: number) => {
-              const key = labels[i] ?? (i === 0 ? "MIN" : "");
+              const key = labels[i] ?? fallbackLabels[i] ?? "";
               if (key) stats[String(key).toUpperCase()] = String(displayValue(value) ?? "");
             });
+          } else if (Array.isArray(rawStats?.categories)) {
+            for (const stat of rawStats.categories) {
+              const key = String(stat.name ?? stat.abbreviation ?? stat.label ?? "").toUpperCase();
+              if (key) stats[key] = String(displayValue(stat) ?? "");
+            }
           } else if (rawStats && typeof rawStats === "object") {
             for (const [key, value] of Object.entries(rawStats)) {
               stats[String(key).toUpperCase()] = String(displayValue(value) ?? "");
@@ -558,6 +583,25 @@ async function importBoxscore(event: EspnEvent, teamDb: Map<string, number>, tea
           written++;
         }
       }
+    }
+    if (written < 10) {
+      const shape = boxTeams.slice(0,2).map((side:any) => {
+        const raw = side.statistics;
+        const cats = Array.isArray(raw) ? raw : Array.isArray(raw?.categories) ? raw.categories : [];
+        return {
+          teamId: side.team?.id ?? side.teamId ?? side.id ?? null,
+          sideKeys: Object.keys(side ?? {}),
+          statisticsType: Array.isArray(raw) ? "array" : typeof raw,
+          categoryCount: cats.length,
+          firstCategoryKeys: cats[0] && typeof cats[0] === "object" ? Object.keys(cats[0]) : [],
+          firstCategoryAthleteCount: Array.isArray(cats[0]?.athletes) ? cats[0].athletes.length : null,
+          firstAthleteKeys: cats[0]?.athletes?.[0] ? Object.keys(cats[0].athletes[0]) : []
+        };
+      });
+      console.error("ESPN boxscore parsed fewer than 10 player rows", {
+        eventId:event.id, source:boxscoreSource, boxTeams:boxTeams.length, written, shape
+      });
+      throw new Error(`ESPN player parser produced only ${written} rows (source=${boxscoreSource}, teams=${boxTeams.length}, shape=${JSON.stringify(shape)})`);
     }
     await client.query("COMMIT");
   } catch (error) {
