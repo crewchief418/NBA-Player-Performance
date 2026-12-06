@@ -707,7 +707,7 @@ export async function GET(request: NextRequest) {
   }
 
   const startedAt = new Date();
-  let gamesWritten = 0, boxscoresImported = 0, nbaBoxscoresImported = 0, espnFallbackBoxscoresImported = 0, playerRowsWritten = 0, rosterPlayers = 0;
+  let gamesWritten = 0, boxscoresImported = 0, nbaBoxscoresImported = 0, espnFallbackBoxscoresImported = 0, statsNextBoxscoresImported = 0, playerRowsWritten = 0, rosterPlayers = 0;
   const failures: string[] = [];
   try {
     let teams: EspnTeam[] = [];
@@ -829,7 +829,7 @@ export async function GET(request: NextRequest) {
     const cutoff = new Date(Date.now() - 5*24*60*60*1000);
     const recentFinalEvents = events.filter(e => e.completed && new Date(e.date) >= cutoff);
     const existingLogs = await pool.query(
-      `SELECT g.provider_game_id, COUNT(pgs.id)::int AS stat_count
+      `SELECT g.provider_game_id, COUNT(pgs.id) FILTER (WHERE pgs.points IS NOT NULL AND pgs.rebounds IS NOT NULL AND pgs.assists IS NOT NULL)::int AS stat_count
        FROM games g LEFT JOIN player_game_stats pgs ON pgs.game_id=g.id
        WHERE g.provider='espn' AND g.season=$1 AND g.status='final'
          AND g.game_date >= CURRENT_DATE - INTERVAL '5 days'
@@ -848,12 +848,23 @@ export async function GET(request: NextRequest) {
       console.warn("NBA official schedule unavailable; ESPN fallback will be used", error);
     }
     const boxResults = await mapLimit(recentFinals, 3, async event => {
+      const gameId = gameDb.get(event.id);
+      const hasUsableStats = async () => {
+        if (!gameId) return 0;
+        const result = await pool.query(
+          `SELECT COUNT(*)::int AS usable FROM player_game_stats
+           WHERE game_id=$1 AND points IS NOT NULL AND rebounds IS NOT NULL AND assists IS NOT NULL`,
+          [gameId]
+        );
+        return Number(result.rows[0]?.usable ?? 0);
+      };
       let nbaFailure = "";
       const nbaGame = findNbaGame(event, nbaSchedule);
       if (nbaGame) {
         try {
           const count = await importNbaBoxscore(event, nbaGame, teamDb, gameDb);
-          if (count < 10) throw new Error(`NBA returned only ${count} mapped player rows`);
+          const usable = await hasUsableStats();
+          if (count < 10 || usable < 10) throw new Error(`NBA imported ${count} rows but only ${usable} had complete points/rebounds/assists`);
           return {ok:true,count,source:"nba" as const};
         } catch (error) {
           nbaFailure = error instanceof Error ? error.message : String(error);
@@ -862,13 +873,24 @@ export async function GET(request: NextRequest) {
       } else {
         nbaFailure = nbaSchedule.length ? "No matching NBA schedule game" : "NBA schedule unavailable";
       }
+      let espnFailure = "";
       try {
         const count = await importBoxscore(event, teamDb, teamProviderDb, gameDb);
-        if (count < 10) throw new Error(`ESPN returned only ${count} mapped player rows`);
+        const usable = await hasUsableStats();
+        if (count < 10 || usable < 10) throw new Error(`ESPN imported ${count} rows but only ${usable} had complete points/rebounds/assists`);
         return {ok:true,count,source:"espn" as const};
       } catch (error) {
-        const espnFailure = error instanceof Error ? error.message : String(error);
-        failures.push(`Game ${event.id}: NBA primary failed (${nbaFailure}); ESPN fallback failed (${espnFailure})`);
+        espnFailure = error instanceof Error ? error.message : String(error);
+        console.warn("ESPN box-score import incomplete; trying StatsNext", {eventId:event.id,error:espnFailure});
+      }
+      try {
+        const count = await importStatsNextBoxscore(event, teamDb, gameDb);
+        const usable = await hasUsableStats();
+        if (count < 10 || usable < 10) throw new Error(`StatsNext imported ${count} rows but only ${usable} had complete points/rebounds/assists`);
+        return {ok:true,count,source:"statsnext" as const};
+      } catch (error) {
+        const statsNextFailure = error instanceof Error ? error.message : String(error);
+        failures.push(`Game ${event.id}: NBA failed (${nbaFailure}); ESPN failed (${espnFailure}); StatsNext failed (${statsNextFailure})`);
         return {ok:false,count:0,source:"none" as const};
       }
     });
@@ -876,6 +898,7 @@ export async function GET(request: NextRequest) {
       boxscoresImported++;
       if (result.source === "nba") nbaBoxscoresImported++;
       if (result.source === "espn") espnFallbackBoxscoresImported++;
+      if (result.source === "statsnext") statsNextBoxscoresImported++;
       playerRowsWritten += result.count;
     }
     // Refresh active players only when every roster request succeeds. A provider
@@ -971,7 +994,7 @@ export async function GET(request: NextRequest) {
       [startedAt, failures.length ? "completed_with_errors" : "completed",
        recordsReceived, recordsWritten, failures.length ? failures.slice(0,20).join("\n") : null,
        JSON.stringify({season:SEASON,games:gamesWritten,boxscores_imported:boxscoresImported,
-         nba_boxscores_imported:nbaBoxscoresImported,espn_fallback_boxscores_imported:espnFallbackBoxscoresImported,
+         nba_boxscores_imported:nbaBoxscoresImported,espn_fallback_boxscores_imported:espnFallbackBoxscoresImported,statsnext_boxscores_imported:statsNextBoxscoresImported,
          player_game_rows:playerRowsWritten,roster_players:rosterPlayers,injury_rows:availability.injuryRows,depth_chart_entries:availability.depthRows,failures:failures.length})]
     );
 
