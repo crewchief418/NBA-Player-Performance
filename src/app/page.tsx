@@ -104,6 +104,13 @@ export default function Home() {
   const [scoreboard,setScoreboard] = useState<ScoreboardGame[]>([]);
 
   useEffect(() => {
+    const availableMarkets = model?.savedForecasts?.map(item => item.market_key) ?? [];
+    if (availableMarkets.length && !availableMarkets.includes(labMarket)) {
+      setLabMarket(availableMarkets.includes("points") ? "points" : availableMarkets[0]);
+    }
+  },[model,labMarket]);
+
+  useEffect(() => {
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(()=>{});
     const installHandler = (event: Event) => { event.preventDefault(); setInstallPrompt(event as any); };
     window.addEventListener("beforeinstallprompt", installHandler);
