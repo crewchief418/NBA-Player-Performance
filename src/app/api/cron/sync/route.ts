@@ -509,7 +509,8 @@ async function importBoxscore(event: EspnEvent, teamDb: Map<string, number>, tea
         categories = [{athletes:categories,labels:side.labels ?? side.keys}];
       }
       for (const category of categories) {
-        const rawLabels = category.labels ?? category.keys ?? category.names ?? category.displayNames ?? category.headers ?? [];
+        // ESPN keys are canonical stat abbreviations; prefer them over display labels.
+        const rawLabels = category.keys ?? category.labels ?? category.names ?? category.displayNames ?? category.headers ?? [];
         const labels: string[] = Array.isArray(rawLabels)
           ? rawLabels.map((x: any) => String(displayValue(x) ?? x))
           : Object.keys(rawLabels ?? {});
@@ -519,7 +520,8 @@ async function importBoxscore(event: EspnEvent, teamDb: Map<string, number>, tea
         for (const athleteRow of athleteRows) {
           const athlete = athleteRow.athlete ?? athleteRow.player ?? athleteRow;
           const playerProviderId = String(athlete.id ?? athleteRow.athleteId ?? athleteRow.playerId ?? athlete.uid ?? "");
-          if (!playerProviderId || athleteRow.didNotPlay || athleteRow.reason || athleteRow.didNotPlayReason) continue;
+          const didNotPlay = athleteRow.didNotPlay === true || String(athleteRow.didNotPlay ?? "").toLowerCase() === "true";
+          if (!playerProviderId || didNotPlay) continue;
           const stats: Record<string,string> = {};
           const rawStats = athleteRow.stats ?? athleteRow.statistics ?? athleteRow.values ?? athleteRow.statValues ?? {};
           const fallbackLabels = ["MIN","FG","3PT","FT","OREB","DREB","REB","AST","STL","BLK","TO","PF","+/-","PTS"];
@@ -595,7 +597,12 @@ async function importBoxscore(event: EspnEvent, teamDb: Map<string, number>, tea
           categoryCount: cats.length,
           firstCategoryKeys: cats[0] && typeof cats[0] === "object" ? Object.keys(cats[0]) : [],
           firstCategoryAthleteCount: Array.isArray(cats[0]?.athletes) ? cats[0].athletes.length : null,
-          firstAthleteKeys: cats[0]?.athletes?.[0] ? Object.keys(cats[0].athletes[0]) : []
+          firstAthleteKeys: cats[0]?.athletes?.[0] ? Object.keys(cats[0].athletes[0]) : [],
+          firstAthleteId: cats[0]?.athletes?.[0]?.athlete?.id ?? null,
+          firstAthleteDidNotPlay: cats[0]?.athletes?.[0]?.didNotPlay ?? null,
+          firstAthleteStats: Array.isArray(cats[0]?.athletes?.[0]?.stats) ? cats[0].athletes[0].stats.slice(0,4) : null,
+          canonicalStatKeys: cats[0]?.keys ?? null,
+          displayLabels: cats[0]?.labels ?? null
         };
       });
       console.error("ESPN boxscore parsed fewer than 10 player rows", {
@@ -700,7 +707,7 @@ export async function GET(request: NextRequest) {
   }
 
   const startedAt = new Date();
-  let gamesWritten = 0, boxscoresImported = 0, playerRowsWritten = 0, rosterPlayers = 0;
+  let gamesWritten = 0, boxscoresImported = 0, nbaBoxscoresImported = 0, espnFallbackBoxscoresImported = 0, playerRowsWritten = 0, rosterPlayers = 0;
   const failures: string[] = [];
   try {
     let teams: EspnTeam[] = [];
@@ -817,8 +824,8 @@ export async function GET(request: NextRequest) {
       gamesWritten++;
     }
 
-    // Recheck only recent final games that still lack a complete player log.
-    // This keeps the nightly run small while retrying games whose ESPN box score was delayed.
+    // Recheck recent finals that still lack a complete player log. NBA.com is primary
+    // for player box scores; ESPN remains the schedule/identity source and fallback.
     const cutoff = new Date(Date.now() - 5*24*60*60*1000);
     const recentFinalEvents = events.filter(e => e.completed && new Date(e.date) >= cutoff);
     const existingLogs = await pool.query(
@@ -833,23 +840,44 @@ export async function GET(request: NextRequest) {
       existingLogs.rows.map((r:any) => [String(r.provider_game_id), Number(r.stat_count)])
     );
     const recentFinals = recentFinalEvents.filter(e => (statCounts.get(e.id) ?? 0) < 15);
-    // ESPN is the single source of truth for schedules, game IDs, team IDs,
-    // player IDs and box scores. CDN is only an alternate ESPN delivery endpoint.
+    let nbaSchedule: NbaScheduleGame[] = [];
+    try {
+      nbaSchedule = await loadNbaSchedule(recentFinals);
+      console.log("NBA official schedule loaded for box-score imports", {games:nbaSchedule.length});
+    } catch (error) {
+      console.warn("NBA official schedule unavailable; ESPN fallback will be used", error);
+    }
     const boxResults = await mapLimit(recentFinals, 3, async event => {
+      let nbaFailure = "";
+      const nbaGame = findNbaGame(event, nbaSchedule);
+      if (nbaGame) {
+        try {
+          const count = await importNbaBoxscore(event, nbaGame, teamDb, gameDb);
+          if (count < 10) throw new Error(`NBA returned only ${count} mapped player rows`);
+          return {ok:true,count,source:"nba" as const};
+        } catch (error) {
+          nbaFailure = error instanceof Error ? error.message : String(error);
+          console.warn("NBA primary box-score import failed; trying ESPN", {eventId:event.id,nbaGameId:nbaGame.gameId,error:nbaFailure});
+        }
+      } else {
+        nbaFailure = nbaSchedule.length ? "No matching NBA schedule game" : "NBA schedule unavailable";
+      }
       try {
         const count = await importBoxscore(event, teamDb, teamProviderDb, gameDb);
         if (count < 10) throw new Error(`ESPN returned only ${count} mapped player rows`);
-        return {ok:true,count};
+        return {ok:true,count,source:"espn" as const};
       } catch (error) {
-        failures.push(`Game ${event.id}: ESPN box-score import failed: ${error instanceof Error ? error.message : String(error)}`);
-        return {ok:false,count:0};
+        const espnFailure = error instanceof Error ? error.message : String(error);
+        failures.push(`Game ${event.id}: NBA primary failed (${nbaFailure}); ESPN fallback failed (${espnFailure})`);
+        return {ok:false,count:0,source:"none" as const};
       }
     });
     for (const result of boxResults) if (result.ok) {
       boxscoresImported++;
+      if (result.source === "nba") nbaBoxscoresImported++;
+      if (result.source === "espn") espnFallbackBoxscoresImported++;
       playerRowsWritten += result.count;
     }
-
     // Refresh active players only when every roster request succeeds. A provider
     // outage must not abort box-score imports or deactivate the saved player pool.
     let rosterData: Array<{team: typeof teamRows[number]; athletes:any[]}> = [];
@@ -943,12 +971,14 @@ export async function GET(request: NextRequest) {
       [startedAt, failures.length ? "completed_with_errors" : "completed",
        recordsReceived, recordsWritten, failures.length ? failures.slice(0,20).join("\n") : null,
        JSON.stringify({season:SEASON,games:gamesWritten,boxscores_imported:boxscoresImported,
+         nba_boxscores_imported:nbaBoxscoresImported,espn_fallback_boxscores_imported:espnFallbackBoxscoresImported,
          player_game_rows:playerRowsWritten,roster_players:rosterPlayers,injury_rows:availability.injuryRows,depth_chart_entries:availability.depthRows,failures:failures.length})]
     );
 
     return NextResponse.json({
       success: failures.length === 0, season:"2026-27", games:gamesWritten,
       completed_games_checked:recentFinals.length, boxscores_imported:boxscoresImported,
+      nba_boxscores_imported:nbaBoxscoresImported, espn_fallback_boxscores_imported:espnFallbackBoxscoresImported,
       player_game_rows:playerRowsWritten, roster_players:rosterPlayers,
       failures:failures.slice(0,20), started_at:startedAt.toISOString()
     }, { status: failures.length ? 207 : 200 });
@@ -960,6 +990,7 @@ export async function GET(request: NextRequest) {
          VALUES('espn','nba_2026_27_nightly_sync',$1,now(),'failed',$2,$3::jsonb)`,
         [startedAt, error instanceof Error ? error.message : String(error),
          JSON.stringify({games:gamesWritten,boxscores_imported:boxscoresImported,
+           nba_boxscores_imported:nbaBoxscoresImported,espn_fallback_boxscores_imported:espnFallbackBoxscoresImported,
            player_game_rows:playerRowsWritten,roster_players:rosterPlayers})]
       );
     } catch (logError) { console.error("Could not record failed sync", logError); }
