@@ -559,9 +559,25 @@ async function importBoxscore(event: EspnEvent, teamDb: Map<string, number>, tea
             [playerProviderId, playerName, firstName, lastName, pos, JSON.stringify({espn_id:playerProviderId})]
           );
           const playerId = Number(playerResult.rows[0].id);
-          const fg = stats.FG ?? null;
-          const three = stats["3PT"] ?? stats["3P"] ?? null;
-          const ft = stats.FT ?? null;
+          // ESPN boxscore payloads use both abbreviations (PTS/REB/AST) and
+          // long-form keys (POINTS/REBOUNDS/ASSISTS). Normalize both before
+          // writing canonical numeric columns.
+          const statValue = (...keys: string[]) => {
+            for (const key of keys) {
+              const value = stats[key];
+              if (value !== undefined && value !== null && value !== "") return value;
+            }
+            return null;
+          };
+          const pointsValue = statValue("PTS","POINTS","POINT");
+          const reboundsValue = statValue("REB","REBOUNDS","TOTALREBOUNDS","TOTAL_REBOUNDS");
+          const assistsValue = statValue("AST","ASSISTS","ASSIST");
+          const stealsValue = statValue("STL","STEALS","STEAL");
+          const blocksValue = statValue("BLK","BLOCKS","BLOCK");
+          const turnoversValue = statValue("TO","TOV","TURNOVERS","TURNOVER");
+          const fg = statValue("FG","FIELDGOALSMADE-FIELDGOALSATTEMPTED","FIELDGOALS");
+          const three = statValue("3PT","3P","THREEPOINTFIELDGOALSMADE-THREEPOINTFIELDGOALSATTEMPTED","THREEPOINTFIELDGOALS");
+          const ft = statValue("FT","FREETHROWSMADE-FREETHROWSATTEMPTED","FREETHROWS");
           await client.query(
             `INSERT INTO player_game_stats
               (game_id,player_id,team_id,opponent_team_id,started,minutes,points,rebounds,assists,
@@ -577,8 +593,8 @@ async function importBoxscore(event: EspnEvent, teamDb: Map<string, number>, tea
                free_throws_made=EXCLUDED.free_throws_made,free_throws_attempted=EXCLUDED.free_throws_attempted,
                raw_stats=EXCLUDED.raw_stats,updated_at=now()`,
             [gameId, playerId, teamId, opponentId, Boolean(athleteRow.starter),
-             min, numeric(stats.PTS), numeric(stats.REB), numeric(stats.AST), made(three),
-             numeric(stats.STL), numeric(stats.BLK), numeric(stats.TO),
+             min, numeric(pointsValue), numeric(reboundsValue), numeric(assistsValue), made(three),
+             numeric(stealsValue), numeric(blocksValue), numeric(turnoversValue),
              made(fg), numeric(String(fg ?? "").split("-")[1]),
              made(ft), numeric(String(ft ?? "").split("-")[1]), JSON.stringify(stats)]
           );
