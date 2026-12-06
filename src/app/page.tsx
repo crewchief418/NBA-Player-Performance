@@ -14,27 +14,11 @@ type Projection = {
 };
 type GameGroup = { gameId: number; date: string; tipoff?: string | null; home: string; away: string; players: Projection[] };
 type ScoreboardGame = { date: string; home: string; away: string; state: "live" | "final" | "scheduled"; displayClock?: string; period?: number; total?: number | null; spread?: number | null };
-type VegasLine = {
-  player_id: number; game_id: number; full_name: string; game_date: string; home_team: string; away_team: string;
-  market_name: string; line: string; over_odds: number | null; under_odds: number | null;
-  sportsbook_name: string; projected_mean: string; edge: string; captured_at: string;
-  injury_status?: string; injury_detail?: string | null;
-};
-
 const stats = [
   ["points","PTS"],["rebounds","REB"],["assists","AST"],
   ["threes_made","3PM"],["steals","STL"],["blocks","BLK"]
 ] as const;
 const combos = [["pra","PRA"],["pr","P+R"],["pa","P+A"],["ra","R+A"]] as const;
-const EDGE_THRESHOLDS: Record<string,number> = {
-  "points":2.5,
-  "rebounds":1.0,
-  "assists":1.0,
-  "3-pointers made":0.5,
-  "steals":0.5,
-  "blocks":0.5,
-  "points + rebounds + assists":3.5
-};
 const teamNames: Record<string,string> = {
   ATL:"Atlanta Hawks",BOS:"Boston Celtics",BKN:"Brooklyn Nets",CHA:"Charlotte Hornets",
   CHI:"Chicago Bulls",CLE:"Cleveland Cavaliers",DAL:"Dallas Mavericks",DEN:"Denver Nuggets",
@@ -69,21 +53,9 @@ function TeamMark({abbr,large=false}:{abbr:string;large?:boolean}) {
     {!failed ? <img src={`https://a.espncdn.com/i/teamlogos/nba/500/${code}.png`} alt="" onError={()=>setFailed(true)}/> : <span>{abbr}</span>}
   </div>;
 }
-function PlayerCard({player,vegasLines}:{player:Projection;vegasLines:VegasLine[]}) {
+function PlayerCard({player}:{player:Projection}) {
   const [expanded,setExpanded] = useState(false);
   const [headshotFailed,setHeadshotFailed] = useState(false);
-  const playerLines = vegasLines.filter(line =>
-    line.player_id != null && line.game_id != null
-      ? Number(line.player_id) === Number(player.player_id) && Number(line.game_id) === Number(player.game_id)
-      : line.full_name.trim().toLowerCase() === player.full_name.trim().toLowerCase()
-        && String(line.game_date).slice(0,10) === String(player.game_date).slice(0,10)
-  );
-  const marketGroups = [...new Set(playerLines.map(line=>line.market_name))];
-  const hasQualifiedEdge = playerLines.some(line => {
-    const threshold=EDGE_THRESHOLDS[line.market_name.trim().toLowerCase()];
-    const edge=Math.abs(Number(line.edge));
-    return threshold !== undefined && Number.isFinite(edge) && edge >= threshold;
-  });
   return <article className={expanded ? "player-card expanded" : "player-card"}>
     <button className="player-main" onClick={()=>setExpanded(v=>!v)} aria-expanded={expanded}>
       <div className="player-identity">
@@ -105,27 +77,6 @@ function PlayerCard({player,vegasLines}:{player:Projection;vegasLines:VegasLine[
       <div className="stat-grid">{stats.map(([key,label])=><div className="stat-tile" key={key}><span>{label}</span><strong>{player[key]}</strong></div>)}</div>
       <div className="combo-row">{combos.map(([key,label])=><div key={key}><span>{label}</span><strong>{player[key]}</strong></div>)}</div>
       <div className="player-context"><span>PROJECTED MINUTES <b>{player.avg_minutes}</b></span><span>STARTER RATE <b>{player.starter_probability ?? "—"}%</b></span><span>DEPTH <b>{player.depth_chart_rank ? `#${player.depth_chart_rank} ${player.depth_chart_position ?? ""}` : "—"}</b></span><span>REST <b>{player.rest_days == null ? "—" : `${player.rest_days}D`}</b></span>{player.injury_status && <span>AVAILABILITY <b>{player.injury_status}</b></span>}</div>
-      <div className="player-vegas">
-        <div className="player-vegas-heading"><div><span className="kicker">MARKET COMPARISON</span><h3>Sportsbook lines</h3></div><span>{playerLines.length} LINES</span></div>
-        {playerLines.length ? marketGroups.map(market=>{
-          const marketLines=playerLines.filter(line=>line.market_name===market);
-          const modelValue=Number(marketLines[0].projected_mean);
-          const marketThreshold=EDGE_THRESHOLDS[market.trim().toLowerCase()];
-          const thresholdHit=marketThreshold !== undefined && marketLines.some(line => {
-            const edge=Math.abs(Number(line.edge));
-            return Number.isFinite(edge) && edge >= marketThreshold;
-          });
-          return <section className="player-market-group" key={market}>
-            <div className={thresholdHit ? "player-market-title threshold-hit" : "player-market-title"}><strong>{market}</strong>{marketThreshold !== undefined && <em className={thresholdHit ? "threshold-indicator active" : "threshold-indicator"}>{thresholdHit ? "THRESHOLD HIT" : `±${marketThreshold.toFixed(1)} REQUIRED`}</em>}<span>COURTSIDE <b>{modelValue.toFixed(1)}</b></span></div>
-            <div className="player-book-list">{marketLines.map((line,index)=><div className="player-book-line" key={line.sportsbook_name+"-"+line.line+"-"+index}>
-              <div className="book-name">{line.sportsbook_name}<small>{line.injury_status ?? "UNREPORTED"}{line.injury_detail ? " · "+line.injury_detail : ""}</small></div>
-              <div className="book-number"><span>LINE</span><strong>{Number(line.line).toFixed(1)}</strong><small>O {line.over_odds ?? "—"} / U {line.under_odds ?? "—"}</small></div>
-              <div className={"book-edge "+(Number(line.edge)>0?"positive-change":Number(line.edge)<0?"negative-change":"")+(marketThreshold !== undefined && Number.isFinite(Math.abs(Number(line.edge))) && Math.abs(Number(line.edge))>=marketThreshold?" threshold-met":"")}><span>MODEL EDGE</span><strong>{Number(line.edge)>0?"+":""}{Number(line.edge).toFixed(1)}</strong><small>{Number(line.edge)>0?"HIGHER":Number(line.edge)<0?"LOWER":"EVEN"}</small></div>
-            </div>)}</div>
-          </section>;
-        }) : <p className="player-vegas-empty">No matched sportsbook lines for this player yet. Lines appear here after the daily Vegas update and when a saved Courtside projection is available.</p>}
-        <p className="player-vegas-note">Sportsbook data is a snapshot and may be delayed. OUT players are shown for reference; check availability before using any line.</p>
-      </div>
       <p className="detail-note">Minutes-first forecast using recency-weighted production, current-season form, opponent defense, estimated pace, venue splits and rest. Current ESPN availability reports are applied when available.</p>
     </div>}
   </article>;
@@ -151,9 +102,6 @@ export default function Home() {
   const [injuryRefreshMessage,setInjuryRefreshMessage] = useState("");
   const [refreshingResults,setRefreshingResults] = useState(false);
   const [resultsRefreshMessage,setResultsRefreshMessage] = useState("");
-  const [fetchingProps,setFetchingProps] = useState(false);
-  const [propsMessage,setPropsMessage] = useState("");
-  const [vegasLines,setVegasLines] = useState<VegasLine[]>([]);
   const [scoreboard,setScoreboard] = useState<ScoreboardGame[]>([]);
 
   useEffect(() => {
@@ -172,7 +120,6 @@ export default function Home() {
       setRows(p.projections ?? []);
       fetch("/api/model").then(r=>r.json()).then(setModel).catch(()=>setModel(null));
     }).catch(()=>setStatus({connected:false})).finally(()=>setLoading(false));
-    fetch("/api/props").then(r=>r.json()).then(data=>setVegasLines(data.lines ?? [])).catch(()=>setVegasLines([]));
   },[]);
 
   useEffect(() => {
@@ -263,25 +210,6 @@ export default function Home() {
           } finally { setRefreshingResults(false); }
         }}>{refreshingResults ? "UPDATING…" : "UPDATE GAME RESULTS"}</button>
         {resultsRefreshMessage && <p role="status">{resultsRefreshMessage}</p>}
-      </div>
-      <div className="manual-injury-refresh">
-        <div><strong>SPORTSBOOK PLAYER LINES</strong><span>Refresh the daily sportsbook snapshot. Lines appear inside each player's card.</span></div>
-        <button type="button" disabled={fetchingProps} onClick={async()=>{
-          setFetchingProps(true);setPropsMessage("");
-          try {
-            const response=await fetch("/api/props",{method:"POST"});
-            const result=await response.json();
-            if(!response.ok) throw new Error(result.error || "Vegas props update failed");
-            const board=await fetch("/api/props").then(r=>r.json());
-            setVegasLines(board.lines ?? []);
-            setPropsMessage(result.already_fetched
-              ? "Already collected today · "+(board.lines?.length ?? 0)+" player comparisons loaded"
-              : "Fetched "+(result.events_received ?? 0)+" games · saved "+(result.records_written ?? 0)+" lines · matched "+(result.players_matched ?? 0)+" players"+(result.unmatched_players ? " · "+result.unmatched_players+" names unmatched" : ""));
-          } catch(error) {
-            setPropsMessage(error instanceof Error ? error.message : "Vegas props update failed");
-          } finally { setFetchingProps(false); }
-        }}>{fetchingProps ? "FETCHING…" : "UPDATE SPORTSBOOK LINES"}</button>
-        {propsMessage && <p role="status">{propsMessage}</p>}
       </div>
       <div className="manual-injury-refresh">
         <div><strong>LIVE PLAYER AVAILABILITY</strong><span>Pull the latest ESPN injury report and depth charts now.</span></div>
@@ -383,7 +311,7 @@ export default function Home() {
           <div className="game-count">{game.players.length}<span>PLAYER<br/>FORECASTS</span>{game.players.some(p=>p.injury_designator) && <small className="game-injury-count">{game.players.filter(p=>p.injury_designator).length} INJURY TAGS</small>}</div>
           <span className="game-toggle-indicator" aria-hidden="true">{expandedGames[game.gameId] ? "−" : "+"}</span>
         </button>
-        {expandedGames[game.gameId] && <div className="player-list">{game.players.some(p=>p.injury_designator) && <div className="game-injury-report"><div className="game-injury-title">INJURY REPORT <span>{game.players.filter(p=>p.injury_designator).length} LISTED</span></div><div className="game-injury-items">{game.players.filter(p=>p.injury_designator).sort((a,b)=>String(a.injury_designator).localeCompare(String(b.injury_designator)) || a.full_name.localeCompare(b.full_name)).map(p=><span key={p.player_id}><b className={`injury-tag injury-${p.injury_designator?.toLowerCase()}`}>{p.injury_designator}</b>{p.full_name} <small>{p.injury_status}</small></span>)}</div></div>} {game.players.sort((a,b)=>Number(b.avg_minutes)-Number(a.avg_minutes) || Number(b.points)-Number(a.points) || a.full_name.localeCompare(b.full_name)).map(player=><PlayerCard key={player.player_id} player={player} vegasLines={vegasLines}/>)}</div>}
+        {expandedGames[game.gameId] && <div className="player-list">{game.players.some(p=>p.injury_designator) && <div className="game-injury-report"><div className="game-injury-title">INJURY REPORT <span>{game.players.filter(p=>p.injury_designator).length} LISTED</span></div><div className="game-injury-items">{game.players.filter(p=>p.injury_designator).sort((a,b)=>String(a.injury_designator).localeCompare(String(b.injury_designator)) || a.full_name.localeCompare(b.full_name)).map(p=><span key={p.player_id}><b className={`injury-tag injury-${p.injury_designator?.toLowerCase()}`}>{p.injury_designator}</b>{p.full_name} <small>{p.injury_status}</small></span>)}</div></div>} {game.players.sort((a,b)=>Number(b.avg_minutes)-Number(a.avg_minutes) || Number(b.points)-Number(a.points) || a.full_name.localeCompare(b.full_name)).map(player=>)}</div>}
       </section>})}</div>
       : <div className="empty-state"><div className="empty-ball">◎</div><h3>{rows.length ? "No players match that search" : "The next slate is loading"}</h3><p>{rows.length ? "Try a different player name or clear your search." : "Player forecasts will appear here when upcoming games and recent player logs are available."}</p></div>}
     </section>}
