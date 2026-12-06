@@ -105,6 +105,7 @@ export default function Home() {
   const [resultsRefreshMessage,setResultsRefreshMessage] = useState("");
   const [scoreboard,setScoreboard] = useState<ScoreboardGame[]>([]);
   const [postgameStatus,setPostgameStatus] = useState<PostgameGameStatus[]>([]);
+  const [postgameStatusOpen,setPostgameStatusOpen] = useState(false);
 
   useEffect(() => {
     const availableMarkets = model?.savedForecasts?.map(item => item.market_key) ?? [];
@@ -214,8 +215,12 @@ export default function Home() {
     </div>}
     {activePage==="results" && <section className="model-menu-panel" id="model-lab">
       <div className="model-lab-heading"><div><div className="kicker">UNDER THE HOOD</div><h2>Model results & diagnostics</h2><p>Accuracy checks, saved forecast grades and modeling inputs.</p></div><span className="model-version">VERSION {model?.model?.version ?? "2.0.0"}</span></div>
-      <section className="postgame-status-panel">
-        <div className="postgame-status-heading"><div><div className="kicker">POSTGAME PIPELINE</div><h3>Postgame data status</h3><p>Recent completed games, box-score imports and saved projection grading.</p></div><span>{postgameStatus.length} RECENT GAMES</span></div>
+      <section className={postgameStatusOpen ? "postgame-status-panel open" : "postgame-status-panel"}>
+        <button type="button" className="postgame-status-toggle" onClick={()=>setPostgameStatusOpen(v=>!v)} aria-expanded={postgameStatusOpen}>
+          <span><span className="kicker">POSTGAME PIPELINE</span><strong>Postgame data status</strong><small>{postgameStatus.length} recent completed games · box scores & grading</small></span>
+          <span className="postgame-toggle-action">{postgameStatusOpen ? "HIDE DETAILS" : "VIEW DETAILS"} <b>{postgameStatusOpen ? "−" : "+"}</b></span>
+        </button>
+        {postgameStatusOpen && <div className="postgame-status-content">
         {postgameStatus.length ? <div className="postgame-status-list">{postgameStatus.map(game=>{
           const boxImported=Number(game.stat_rows)>0;
           const projections=Number(game.eligible_projection_count)||0;
@@ -231,6 +236,7 @@ export default function Home() {
             <div className="postgame-stage"><span>PROJECTION GRADING</span><strong className={gradeClass}>{gradeState.toUpperCase()}</strong><small>{graded.toLocaleString()} / {projections.toLocaleString()} eligible projections graded</small>{excluded>0 && <small>{excluded.toLocaleString()} excluded (OUT or 0-minute)</small>}<small>{projections?`${ungraded.toLocaleString()} still ungraded`:"No saved projections to grade"}</small><small>Last graded {stamp(game.last_graded_at)}</small></div>
           </article>;
         })}</div> : <p className="model-lab-empty">No recent completed games with saved box scores or projections yet.</p>}
+        </div>}
       </section>
       <div className="manual-injury-refresh">
         <div><strong>COMPLETED GAME RESULTS</strong><span>Pull completed player box scores from available providers, save actual stats and grade saved forecasts.</span></div>
