@@ -282,7 +282,9 @@ export async function GET() {
           'opponent_defense',jsonb_build_object('points',p_def,'rebounds',r_def,'assists',a_def,'threes',t_def,'steals',s_def,'blocks',b_def),
           'pace_factor',pace_factor,'home_away',is_home,'rest_days',rest_days,'starter_rate',starter_rate,'depth_chart_rank',depth_chart_rank,'depth_chart_position',depth_chart_position,
           'injury_status',injury_status,'teammate_missing_minutes',missing_minutes) feature_snapshot
-      FROM projected ORDER BY game_date,scheduled_start,full_name LIMIT 1200
+      FROM projected
+      WHERE injury_status <> 'OUT' AND expected_minutes > 0
+      ORDER BY game_date,scheduled_start,full_name LIMIT 1200
     `);
 
     // Save every forecast as a reproducible model snapshot. Repeated refreshes in the same minute update it.
