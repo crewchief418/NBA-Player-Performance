@@ -69,7 +69,6 @@ function PlayerCard({player}:{player:Projection}) {
       <div className="primary-stat"><strong>{player.points}</strong><span>PTS</span></div>
       <div className="primary-stat"><strong>{player.rebounds}</strong><span>REB</span></div>
       <div className="primary-stat"><strong>{player.assists}</strong><span>AST</span></div>
-      <div className="primary-stat secondary"><strong>{player.pra}</strong><span>PRA</span></div>
       <div className="expand-indicator">{expanded ? "−" : "+"}</div>
     </button>
     {expanded && <div className="player-details">
