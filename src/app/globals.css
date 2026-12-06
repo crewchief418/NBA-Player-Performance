@@ -79,11 +79,16 @@
 
 
 /* Manual injury refresh control */
-.postgame-status-panel{margin:18px 0 20px;padding:16px;border:1px solid #293740;border-radius:9px;background:#101920}
-.postgame-status-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:13px}
-.postgame-status-heading h3{margin:5px 0 4px;color:#edf2ed;font:700 21px 'Barlow Condensed',sans-serif;text-transform:uppercase}
-.postgame-status-heading p{margin:0;color:#8f9ca4;font-size:11px;line-height:1.5}
-.postgame-status-heading>span{color:#89969e;font:9px 'DM Mono',monospace;white-space:nowrap}
+.postgame-status-panel{margin:12px 0 16px;border:1px solid #293740;border-radius:9px;background:#101920;overflow:hidden}
+.postgame-status-toggle{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 13px;border:0;background:transparent;text-align:left;cursor:pointer;color:inherit}
+.postgame-status-toggle>span:first-child{display:grid;gap:3px;min-width:0}
+.postgame-status-toggle .kicker{font-size:8px;line-height:1.2}
+.postgame-status-toggle strong{color:#edf2ed;font:700 15px 'Barlow Condensed',sans-serif;text-transform:uppercase}
+.postgame-status-toggle small{color:#8f9ca4;font-size:10px;line-height:1.35}
+.postgame-toggle-action{display:flex;align-items:center;gap:8px;white-space:nowrap;color:#aab7b0;font:9px 'DM Mono',monospace}
+.postgame-toggle-action b{display:grid;place-items:center;width:21px;height:21px;border:1px solid #405149;border-radius:50%;color:var(--lime);font-size:15px}
+.postgame-status-content{padding:0 12px 12px}
+.postgame-status-list{display:grid;gap:8px}
 .postgame-status-list{display:grid;gap:8px}
 .postgame-status-row{display:grid;grid-template-columns:minmax(120px,.8fr) minmax(160px,1fr) minmax(190px,1.2fr);gap:12px;align-items:center;padding:12px;border:1px solid #2b3941;border-radius:7px;background:#111a21}
 .postgame-game,.postgame-stage{display:grid;gap:4px;min-width:0}
@@ -95,7 +100,7 @@
 .postgame-stage strong.partial{color:#f2c36d}
 .postgame-stage strong.waiting{color:#a2adb5}
 .postgame-stage small{color:#89969e;font-size:9px;line-height:1.4}
-@media(max-width:760px){.postgame-status-panel{padding:12px}.postgame-status-heading{align-items:flex-start}.postgame-status-row{grid-template-columns:1fr 1fr;gap:10px}.postgame-game{grid-column:1/-1;padding-bottom:7px;border-bottom:1px solid #293740}.postgame-stage:last-child{grid-column:1/-1}.postgame-status-heading>span{font-size:8px}}
+@media(max-width:760px){.postgame-status-toggle{padding:9px 10px}.postgame-status-toggle strong{font-size:14px}.postgame-status-toggle small{font-size:9px}.postgame-toggle-action{font-size:8px;gap:5px}.postgame-status-content{padding:0 9px 9px}.postgame-status-row{grid-template-columns:1fr 1fr;gap:10px}.postgame-game{grid-column:1/-1;padding-bottom:7px;border-bottom:1px solid #293740}.postgame-stage:last-child{grid-column:1/-1}}
 .manual-injury-refresh{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:18px 0 22px;padding:15px 17px;border:1px solid #29372f;border-radius:12px;background:#101812}
 .manual-injury-refresh>div{display:grid;gap:5px}
 .manual-injury-refresh strong{font:600 11px 'DM Mono',monospace;letter-spacing:.09em;color:var(--lime)}
