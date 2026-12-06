@@ -998,7 +998,15 @@ export async function GET(request: NextRequest) {
         power(p.projected_mean-r.actual_value,2),now()
       FROM latest_projections p
       JOIN prop_results r ON r.game_id=p.game_id AND r.player_id=p.player_id AND r.market_id=p.market_id
-      WHERE NOT EXISTS(SELECT 1 FROM prediction_grades pg WHERE pg.projection_id=p.id AND pg.prop_line_id IS NULL)
+      WHERE p.expected_minutes > 0
+        AND coalesce(p.feature_snapshot->>'injury_status','') <> 'OUT'
+        AND NOT EXISTS (
+          SELECT 1 FROM injury_reports ir
+          JOIN games ig ON ig.id=p.game_id
+          WHERE ir.player_id=p.player_id AND ir.report_date=ig.game_date
+            AND upper(ir.status)='OUT'
+        )
+        AND NOT EXISTS(SELECT 1 FROM prediction_grades pg WHERE pg.projection_id=p.id AND pg.prop_line_id IS NULL)
     `);
 
     const recordsReceived = events.length;
