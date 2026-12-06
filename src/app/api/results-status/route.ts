@@ -14,8 +14,12 @@ export async function GET() {
       ),
       forecasts AS (
         SELECT p.game_id,count(DISTINCT p.id)::int projection_count,
-          count(DISTINCT p.id) FILTER (WHERE p.expected_minutes > 0
-            AND coalesce(p.feature_snapshot->>'injury_status','') <> 'OUT'
+          count(DISTINCT p.id) FILTER (WHERE coalesce(p.feature_snapshot->>'injury_status','') <> 'OUT'
+            AND (p.expected_minutes > 0 OR EXISTS (
+              SELECT 1 FROM player_game_stats pgs
+              WHERE pgs.game_id=p.game_id AND pgs.player_id=p.player_id
+                AND pgs.points IS NOT NULL AND pgs.rebounds IS NOT NULL AND pgs.assists IS NOT NULL
+            ))
             AND NOT EXISTS (
               SELECT 1 FROM injury_reports ir
               JOIN games ig ON ig.id=p.game_id
@@ -31,8 +35,12 @@ export async function GET() {
         FROM prediction_grades pg JOIN projections p ON p.id=pg.projection_id
         JOIN model_versions mv ON mv.id=p.model_version_id
         WHERE mv.model_key='courtside_player_performance' AND pg.prop_line_id IS NULL
-          AND p.expected_minutes > 0
           AND coalesce(p.feature_snapshot->>'injury_status','') <> 'OUT'
+          AND (p.expected_minutes > 0 OR EXISTS (
+            SELECT 1 FROM player_game_stats pgs
+            WHERE pgs.game_id=p.game_id AND pgs.player_id=p.player_id
+              AND pgs.points IS NOT NULL AND pgs.rebounds IS NOT NULL AND pgs.assists IS NOT NULL
+          ))
           AND NOT EXISTS (
             SELECT 1 FROM injury_reports ir
             JOIN games ig ON ig.id=p.game_id
