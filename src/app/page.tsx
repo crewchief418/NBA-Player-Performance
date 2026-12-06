@@ -190,7 +190,7 @@ export default function Home() {
     <header className="top-nav">
       <button className="mobile-menu-trigger" aria-label="Open navigation" onClick={()=>setMobileMenuOpen(true)}>☰</button>
       <a className="brand mobile-brand" href="#" onClick={()=>navigate("dashboard")}><img className="brand-icon-image" src="/icon.svg" alt="" /><span><b>COURTSIDE</b><small>PLAYER PERFORMANCE MODEL</small></span></a>
-      <div className="nav-actions"><button type="button" className="lab-guide-trigger" onClick={()=>setLabGuideOpen(true)}>MODEL LAB GUIDE <span>↗</span></button><div className="nav-status"><i/> LIVE DATASET <span className="season-pill">2026–27</span></div></div>
+      <div className="nav-actions"><div className="nav-status"><i/> LIVE DATASET <span className="season-pill">2026–27</span></div></div>
     </header>
 
     {labGuideOpen && <div className="lab-guide-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setLabGuideOpen(false);}}>
@@ -338,7 +338,7 @@ export default function Home() {
       : <div className="empty-state"><div className="empty-ball">◎</div><h3>{rows.length ? "No players match that search" : "The next slate is loading"}</h3><p>{rows.length ? "Try a different player name or clear your search." : "Player forecasts will appear here when upcoming games and recent player logs are available."}</p></div>}
     </section>}
     {activePage==="lab" && <section className="model-lab-workspace">
-      <div className="lab-hero"><div><div className="kicker">MODEL DEVELOPMENT · EXPERIMENT SANDBOX</div><h1>Model Lab</h1><p>Test a controlled adjustment against saved forecasts and actual box scores. Experiments are isolated from the live model.</p></div><span className="model-version">LIVE BASELINE v{model?.model?.version ?? "2.0.0"}</span></div>
+      <div className="lab-hero"><div><div className="kicker">MODEL DEVELOPMENT · EXPERIMENT SANDBOX</div><h1>Model Lab</h1><p>Test a controlled adjustment against saved forecasts and actual box scores. Experiments are isolated from the live model.</p></div><div className="lab-hero-actions"><span className="model-version">LIVE BASELINE v{model?.model?.version ?? "2.0.0"}</span><button type="button" className="lab-guide-trigger" onClick={()=>setLabGuideOpen(true)}>MODEL LAB GUIDE <span>↗</span></button></div></div>
       <div className="lab-safety-note"><strong>EXPERIMENT ONLY</strong><span>These results reuse the selected graded sample to explore an adjustment. They are in-sample diagnostics, not proof of future improvement. Nothing here changes production projections.</span></div>
       <div className="lab-experiment-grid">
         <section className="lab-control-panel"><div className="lab-panel-kicker">EXPERIMENT 01</div><h2>Projection adjustment test</h2><p>Raise or lower every projection in one stat category and see whether the predictions would have landed closer to the actual results.</p>
