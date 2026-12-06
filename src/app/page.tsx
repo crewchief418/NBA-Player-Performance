@@ -14,7 +14,7 @@ type Projection = {
 };
 type GameGroup = { gameId: number; date: string; tipoff?: string | null; home: string; away: string; players: Projection[] };
 type ScoreboardGame = { date: string; home: string; away: string; state: "live" | "final" | "scheduled"; displayClock?: string; period?: number; total?: number | null; spread?: number | null };
-type PostgameGameStatus = { game_id:number; game_date:string; home_team:string; away_team:string; stat_rows:number; players_with_stats:number; projection_count:number; graded_count:number; ungraded_count:number; box_score_updated_at:string|null; last_graded_at:string|null };
+type PostgameGameStatus = { game_id:number; game_date:string; home_team:string; away_team:string; stat_rows:number; players_with_stats:number; projection_count:number; eligible_projection_count:number; excluded_out_count:number; graded_count:number; ungraded_count:number; box_score_updated_at:string|null; last_graded_at:string|null };
 const stats = [
   ["points","PTS"],["rebounds","REB"],["assists","AST"],
   ["threes_made","3PM"],["steals","STL"],["blocks","BLK"]
@@ -218,7 +218,8 @@ export default function Home() {
         <div className="postgame-status-heading"><div><div className="kicker">POSTGAME PIPELINE</div><h3>Postgame data status</h3><p>Recent completed games, box-score imports and saved projection grading.</p></div><span>{postgameStatus.length} RECENT GAMES</span></div>
         {postgameStatus.length ? <div className="postgame-status-list">{postgameStatus.map(game=>{
           const boxImported=Number(game.stat_rows)>0;
-          const projections=Number(game.projection_count)||0;
+          const projections=Number(game.eligible_projection_count)||0;
+          const excluded=Number(game.excluded_out_count)||0;
           const graded=Number(game.graded_count)||0;
           const ungraded=Math.max(0,Number(game.ungraded_count)||0);
           const gradeState=projections===0?"No saved forecasts":graded>=projections?"Complete":graded>0?"Partial":"Pending";
@@ -227,7 +228,7 @@ export default function Home() {
           return <article className="postgame-status-row" key={game.game_id}>
             <div className="postgame-game"><strong>{dateLabel(game.game_date,{month:"short",day:"numeric"})}</strong><span>{game.away_team} @ {game.home_team}</span></div>
             <div className="postgame-stage"><span>BOX SCORE</span><strong className={boxImported?"complete":"waiting"}>{boxImported?"IMPORTED":"NOT IMPORTED"}</strong><small>{boxImported?`${Number(game.players_with_stats).toLocaleString()} players · ${Number(game.stat_rows).toLocaleString()} stat rows`:"No player stats saved"}</small><small>Updated {stamp(game.box_score_updated_at)}</small></div>
-            <div className="postgame-stage"><span>PROJECTION GRADING</span><strong className={gradeClass}>{gradeState.toUpperCase()}</strong><small>{graded.toLocaleString()} / {projections.toLocaleString()} projections graded</small><small>{projections?`${ungraded.toLocaleString()} still ungraded`:"No saved projections to grade"}</small><small>Last graded {stamp(game.last_graded_at)}</small></div>
+            <div className="postgame-stage"><span>PROJECTION GRADING</span><strong className={gradeClass}>{gradeState.toUpperCase()}</strong><small>{graded.toLocaleString()} / {projections.toLocaleString()} eligible projections graded</small>{excluded>0 && <small>{excluded.toLocaleString()} excluded (OUT or 0-minute)</small>}<small>{projections?`${ungraded.toLocaleString()} still ungraded`:"No saved projections to grade"}</small><small>Last graded {stamp(game.last_graded_at)}</small></div>
           </article>;
         })}</div> : <p className="model-lab-empty">No recent completed games with saved box scores or projections yet.</p>}
       </section>
