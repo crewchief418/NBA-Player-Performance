@@ -239,7 +239,7 @@ export default function Home() {
             const response=await fetch("/api/cron/sync",{method:"POST"});
             const result=await response.json();
             if(!response.ok && !result.completed_games_checked) throw new Error(result.error || "Game-results update failed");
-            const [nextModel,nextStatus]=await Promise.all([
+            const [nextModel,nextStatus,nextPostgame]=await Promise.all([
               fetch("/api/model").then(r=>r.json()),
               fetch("/api/status").then(r=>r.json()),
               fetch("/api/results-status").then(r=>r.json())
