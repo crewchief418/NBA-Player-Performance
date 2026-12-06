@@ -159,6 +159,51 @@ export async function GET() {
       WHERE mv.model_key='courtside_player_performance' AND pg.prop_line_id IS NULL
       GROUP BY pm.market_key ORDER BY pm.market_key
     `);
+    const multiSlateValidation = await pool.query(`
+      WITH grades AS (
+        SELECT pm.market_key,g.game_date,p.projected_mean::numeric projected,
+          pg.actual_value::numeric actual
+        FROM prediction_grades pg
+        JOIN projections p ON p.id=pg.projection_id
+        JOIN games g ON g.id=p.game_id
+        JOIN prop_markets pm ON pm.id=p.market_id
+        JOIN model_versions mv ON mv.id=p.model_version_id
+        WHERE mv.model_key='courtside_player_performance'
+          AND pg.prop_line_id IS NULL
+          AND p.projected_mean IS NOT NULL AND pg.actual_value IS NOT NULL
+      ),
+      ranked_dates AS (
+        SELECT game_date,dense_rank() OVER(ORDER BY game_date DESC) date_rank
+        FROM (SELECT DISTINCT game_date FROM grades) dates
+      ),
+      split AS (
+        SELECT g.*,
+          CASE WHEN d.date_rank<=2 THEN 'holdout' ELSE 'calibration' END split_name
+        FROM grades g JOIN ranked_dates d USING(game_date)
+      ),
+      corrections AS (
+        SELECT market_key,avg(actual-projected) correction
+        FROM split WHERE split_name='calibration'
+        GROUP BY market_key
+      )
+      SELECT s.market_key,
+        count(*) FILTER(WHERE s.split_name='calibration')::int calibration_count,
+        count(DISTINCT s.game_date) FILTER(WHERE s.split_name='calibration')::int calibration_dates,
+        min(s.game_date) FILTER(WHERE s.split_name='calibration') calibration_start,
+        max(s.game_date) FILTER(WHERE s.split_name='calibration') calibration_end,
+        round(coalesce(c.correction,0)::numeric,2) calibration_adjustment,
+        round(avg(abs(s.projected-s.actual)) FILTER(WHERE s.split_name='calibration')::numeric,2) calibration_baseline_mae,
+        round(avg(abs(s.projected+coalesce(c.correction,0)-s.actual)) FILTER(WHERE s.split_name='calibration')::numeric,2) calibration_adjusted_mae,
+        count(*) FILTER(WHERE s.split_name='holdout')::int holdout_count,
+        count(DISTINCT s.game_date) FILTER(WHERE s.split_name='holdout')::int holdout_dates,
+        min(s.game_date) FILTER(WHERE s.split_name='holdout') holdout_start,
+        max(s.game_date) FILTER(WHERE s.split_name='holdout') holdout_end,
+        round(avg(abs(s.projected-s.actual)) FILTER(WHERE s.split_name='holdout')::numeric,2) holdout_baseline_mae,
+        round(avg(abs(s.projected+coalesce(c.correction,0)-s.actual)) FILTER(WHERE s.split_name='holdout')::numeric,2) holdout_adjusted_mae,
+        round(avg(s.projected+coalesce(c.correction,0)-s.actual) FILTER(WHERE s.split_name='holdout')::numeric,2) holdout_adjusted_bias
+      FROM split s LEFT JOIN corrections c USING(market_key)
+      GROUP BY s.market_key,c.correction ORDER BY s.market_key
+    `);
     const gradedDetails = await pool.query(`
       SELECT p.id projection_id,g.game_date,pl.full_name,
         ht.abbreviation home_team,at.abbreviation away_team,
@@ -182,6 +227,7 @@ export async function GET() {
       backtest:{method:"Held-out walk-forward adjustment check from 2025-26 onward: minutes, venue, pace and opponent-defense adjustments are compared with the last-eight baseline using only pregame history.",metrics:result.rows},
       data:{...coverage.rows[0],injury_history_available:false},
       savedForecasts:gradedForecasts.rows,
+      multiSlateValidation:multiSlateValidation.rows,
       gradedDetails:gradedDetails.rows,
       features:[
         {name:"Recent form",status:"active",detail:"Recency-weighted last-eight per-minute production blended with current-season rates."},
