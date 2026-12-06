@@ -13,7 +13,15 @@ export async function GET() {
         FROM player_game_stats pgs GROUP BY pgs.game_id
       ),
       forecasts AS (
-        SELECT p.game_id,count(DISTINCT p.id)::int projection_count
+        SELECT p.game_id,count(DISTINCT p.id)::int projection_count,
+          count(DISTINCT p.id) FILTER (WHERE p.expected_minutes > 0
+            AND coalesce(p.feature_snapshot->>'injury_status','') <> 'OUT'
+            AND NOT EXISTS (
+              SELECT 1 FROM injury_reports ir
+              JOIN games ig ON ig.id=p.game_id
+              WHERE ir.player_id=p.player_id AND ir.report_date=ig.game_date
+                AND upper(ir.status)='OUT'
+            ))::int eligible_projection_count
         FROM projections p JOIN model_versions mv ON mv.id=p.model_version_id
         WHERE mv.model_key='courtside_player_performance' GROUP BY p.game_id
       ),
@@ -23,12 +31,23 @@ export async function GET() {
         FROM prediction_grades pg JOIN projections p ON p.id=pg.projection_id
         JOIN model_versions mv ON mv.id=p.model_version_id
         WHERE mv.model_key='courtside_player_performance' AND pg.prop_line_id IS NULL
+          AND p.expected_minutes > 0
+          AND coalesce(p.feature_snapshot->>'injury_status','') <> 'OUT'
+          AND NOT EXISTS (
+            SELECT 1 FROM injury_reports ir
+            JOIN games ig ON ig.id=p.game_id
+            WHERE ir.player_id=p.player_id AND ir.report_date=ig.game_date
+              AND upper(ir.status)='OUT'
+          )
         GROUP BY p.game_id
       )
       SELECT g.id game_id,g.game_date,ht.abbreviation home_team,at.abbreviation away_team,
         coalesce(bs.stat_rows,0)::int stat_rows,coalesce(bs.players_with_stats,0)::int players_with_stats,
-        coalesce(f.projection_count,0)::int projection_count,coalesce(gr.graded_count,0)::int graded_count,
-        greatest(0,coalesce(f.projection_count,0)-coalesce(gr.graded_count,0))::int ungraded_count,
+        coalesce(f.projection_count,0)::int projection_count,
+        coalesce(f.eligible_projection_count,0)::int eligible_projection_count,
+        greatest(0,coalesce(f.projection_count,0)-coalesce(f.eligible_projection_count,0))::int excluded_out_count,
+        coalesce(gr.graded_count,0)::int graded_count,
+        greatest(0,coalesce(f.eligible_projection_count,0)-coalesce(gr.graded_count,0))::int ungraded_count,
         bs.box_score_updated_at,gr.last_graded_at
       FROM games g JOIN teams ht ON ht.id=g.home_team_id JOIN teams at ON at.id=g.away_team_id
       LEFT JOIN box_scores bs ON bs.game_id=g.id LEFT JOIN forecasts f ON f.game_id=g.id
