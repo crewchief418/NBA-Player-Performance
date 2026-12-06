@@ -998,8 +998,12 @@ export async function GET(request: NextRequest) {
         power(p.projected_mean-r.actual_value,2),now()
       FROM latest_projections p
       JOIN prop_results r ON r.game_id=p.game_id AND r.player_id=p.player_id AND r.market_id=p.market_id
-      WHERE p.expected_minutes > 0
-        AND coalesce(p.feature_snapshot->>'injury_status','') <> 'OUT'
+      WHERE coalesce(p.feature_snapshot->>'injury_status','') <> 'OUT'
+        AND (p.expected_minutes > 0 OR EXISTS (
+          SELECT 1 FROM player_game_stats pgs
+          WHERE pgs.game_id=p.game_id AND pgs.player_id=p.player_id
+            AND pgs.points IS NOT NULL AND pgs.rebounds IS NOT NULL AND pgs.assists IS NOT NULL
+        ))
         AND NOT EXISTS (
           SELECT 1 FROM injury_reports ir
           JOIN games ig ON ig.id=p.game_id
