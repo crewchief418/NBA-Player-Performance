@@ -265,6 +265,9 @@
 @media(max-width:600px){.model-menu-panel:has(.results-tabs){padding-left:8px;padding-right:8px}}
 
 
+.lab-hero-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex:0 0 auto}
+@media(max-width:600px){.lab-hero-actions{justify-content:flex-start;flex-wrap:wrap;margin-top:12px}}
+
 /* Model Lab field guide */
 .nav-actions{display:flex;align-items:center;gap:14px}
 .lab-guide-trigger{display:inline-flex;align-items:center;gap:9px;padding:9px 12px;border:1px solid #43563b;border-radius:6px;background:#172119;color:var(--lime);font:600 9px 'DM Mono',monospace;letter-spacing:.7px;cursor:pointer}
