@@ -12,9 +12,22 @@ export async function GET() {
           max(pgs.updated_at) box_score_updated_at
         FROM player_game_stats pgs GROUP BY pgs.game_id
       ),
+      ranked_forecasts AS (
+        SELECT p.*,
+          row_number() OVER (
+            PARTITION BY p.game_id,p.player_id,p.market_id
+            ORDER BY p.generated_at DESC,p.id DESC
+          ) AS version_rank
+        FROM projections p
+        JOIN model_versions mv ON mv.id=p.model_version_id
+        WHERE mv.model_key='courtside_player_performance'
+      ),
+      latest_forecasts AS (
+        SELECT * FROM ranked_forecasts WHERE version_rank=1
+      ),
       forecasts AS (
-        SELECT p.game_id,count(DISTINCT p.id)::int projection_count,
-          count(DISTINCT p.id) FILTER (WHERE
+        SELECT p.game_id,count(*)::int projection_count,
+          count(*) FILTER (WHERE
             EXISTS (SELECT 1 FROM player_game_stats pgs
               WHERE pgs.game_id=p.game_id AND pgs.player_id=p.player_id
                 AND pgs.points IS NOT NULL AND pgs.rebounds IS NOT NULL AND pgs.assists IS NOT NULL)
@@ -24,15 +37,14 @@ export async function GET() {
               AND NOT EXISTS (SELECT 1 FROM injury_reports ir JOIN games ig ON ig.id=p.game_id
                 WHERE ir.player_id=p.player_id AND ir.report_date=ig.game_date AND upper(ir.status)='OUT')
             ))::int eligible_projection_count
-        FROM projections p JOIN model_versions mv ON mv.id=p.model_version_id
-        WHERE mv.model_key='courtside_player_performance' GROUP BY p.game_id
+        FROM latest_forecasts p GROUP BY p.game_id
       ),
       grades AS (
         SELECT p.game_id,count(DISTINCT pg.projection_id)::int graded_count,
           max(pg.graded_at) last_graded_at
-        FROM prediction_grades pg JOIN projections p ON p.id=pg.projection_id
-        JOIN model_versions mv ON mv.id=p.model_version_id
-        WHERE mv.model_key='courtside_player_performance' AND pg.prop_line_id IS NULL
+        FROM prediction_grades pg
+        JOIN latest_forecasts p ON p.id=pg.projection_id
+        WHERE pg.prop_line_id IS NULL
           AND EXISTS (SELECT 1 FROM player_game_stats pgs
             WHERE pgs.game_id=p.game_id AND pgs.player_id=p.player_id
               AND pgs.points IS NOT NULL AND pgs.rebounds IS NOT NULL AND pgs.assists IS NOT NULL)
