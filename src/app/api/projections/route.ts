@@ -213,7 +213,7 @@ export async function GET() {
           ld.points_allowed league_points_allowed,ld.rebounds_allowed league_rebounds_allowed,
           ld.assists_allowed league_assists_allowed,ld.threes_allowed league_threes_allowed,
           ld.steals_allowed league_steals_allowed,ld.blocks_allowed league_blocks_allowed,
-          (lg.game_date-r.last_game_date) rest_days
+          (lg.game_date-r.last_game_date-1) rest_days
         FROM latest_games lg JOIN teams ht ON ht.id=lg.home_team_id JOIN teams at ON at.id=lg.away_team_id
         JOIN roster_players p ON p.roster_team IN (ht.abbreviation,at.abbreviation)
         JOIN rates r ON r.player_id=p.id
@@ -233,7 +233,7 @@ export async function GET() {
               + greatest(-3,least(3,coalesce((last3_minutes-recent_minutes)*0.25,0)))
               + CASE WHEN starter_rate>=0.60 THEN 0.5 ELSE 0 END
               + CASE WHEN depth_chart_rank='1' THEN 1.0 WHEN depth_chart_rank='2' THEN 0.3 ELSE 0 END
-              + CASE WHEN rest_days<=1 THEN -1.2 WHEN rest_days>=3 THEN 0.3 ELSE 0 END
+              + CASE WHEN rest_days<=0 THEN -1.2 WHEN rest_days>=3 THEN 0.3 ELSE 0 END
               + CASE WHEN recent_minutes>=36 THEN -0.6 ELSE 0 END
               + CASE WHEN active_rotation_minutes>0 THEN least(3,missing_minutes*0.50*recent_minutes/active_rotation_minutes) ELSE 0 END
             ) * CASE WHEN injury_status='DOUBTFUL' THEN 0.65 WHEN injury_status='QUESTIONABLE' THEN 0.88 WHEN injury_status IN ('DAY-TO-DAY','DAY TO DAY') THEN 0.93 ELSE 1 END
