@@ -27,16 +27,11 @@ export async function GET() {
       ),
       forecasts AS (
         SELECT p.game_id,count(*)::int projection_count,
-          count(*) FILTER (WHERE
-            EXISTS (SELECT 1 FROM player_game_stats pgs
-              WHERE pgs.game_id=p.game_id AND pgs.player_id=p.player_id
-                AND pgs.points IS NOT NULL AND pgs.rebounds IS NOT NULL AND pgs.assists IS NOT NULL)
-            OR (
-              p.expected_minutes > 0
-              AND coalesce(p.feature_snapshot->>'injury_status','') <> 'OUT'
-              AND NOT EXISTS (SELECT 1 FROM injury_reports ir JOIN games ig ON ig.id=p.game_id
-                WHERE ir.player_id=p.player_id AND ir.report_date=ig.game_date AND upper(ir.status)='OUT')
-            ))::int eligible_projection_count
+          count(*) FILTER (WHERE EXISTS (
+            SELECT 1 FROM player_game_stats pgs
+            WHERE pgs.game_id=p.game_id AND pgs.player_id=p.player_id
+              AND pgs.points IS NOT NULL AND pgs.rebounds IS NOT NULL AND pgs.assists IS NOT NULL
+          ))::int eligible_projection_count
         FROM latest_forecasts p GROUP BY p.game_id
       ),
       grades AS (
