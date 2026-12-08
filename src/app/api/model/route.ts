@@ -204,6 +204,18 @@ export async function GET() {
       FROM split s LEFT JOIN corrections c USING(market_key)
       GROUP BY s.market_key,c.correction ORDER BY s.market_key
     `);
+    const performanceTrend = await pool.query(`
+      SELECT g.game_date,pm.market_key,count(*)::int sample_size,
+        round(avg(pg.absolute_error)::numeric,2) mae,
+        round(avg(p.projected_mean-pg.actual_value)::numeric,2) bias
+      FROM prediction_grades pg
+      JOIN projections p ON p.id=pg.projection_id
+      JOIN games g ON g.id=p.game_id
+      JOIN prop_markets pm ON pm.id=p.market_id
+      JOIN model_versions mv ON mv.id=p.model_version_id
+      WHERE mv.model_key='courtside_player_performance' AND pg.prop_line_id IS NULL
+      GROUP BY g.game_date,pm.market_key ORDER BY g.game_date,pm.market_key
+    `);
     return NextResponse.json({
       model:{name:"COURTSIDE performance model",version:"2.0.0"},
       backtest:{method:"Held-out walk-forward adjustment check from 2025-26 onward: minutes, venue, pace and opponent-defense adjustments are compared with the last-eight baseline using only pregame history.",metrics:result.rows},
