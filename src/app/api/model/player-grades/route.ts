@@ -18,11 +18,12 @@ export async function GET(request: NextRequest) {
       pool.query(`SELECT count(*)::int total
         FROM prediction_grades pg JOIN projections p ON p.id=pg.projection_id
         JOIN games g ON g.id=p.game_id JOIN players pl ON pl.id=p.player_id
+        JOIN teams ht ON ht.id=g.home_team_id JOIN teams at ON at.id=g.away_team_id
         JOIN prop_markets pm ON pm.id=p.market_id JOIN model_versions mv ON mv.id=p.model_version_id
         WHERE mv.model_key='courtside_player_performance' AND pg.prop_line_id IS NULL
           AND ($1::text IS NULL OR pm.market_key=$1)
           AND ($2::text IS NULL OR pl.full_name ILIKE $2 OR ht.abbreviation ILIKE $2 OR at.abbreviation ILIKE $2)
-        `.replace("JOIN games g ON g.id=p.game_id JOIN players pl ON pl.id=p.player_id","JOIN games g ON g.id=p.game_id JOIN players pl ON pl.id=p.player_id JOIN teams ht ON ht.id=g.home_team_id JOIN teams at ON at.id=g.away_team_id"),[marketParam,searchParam]),
+        `,[marketParam,searchParam]),
       pool.query(`SELECT p.id projection_id,g.game_date,pl.full_name,ht.abbreviation home_team,at.abbreviation away_team,
           pm.market_key,pm.display_name market_name,p.projected_mean,pg.actual_value,pg.absolute_error,
           round((p.projected_mean-pg.actual_value)::numeric,1) signed_error
