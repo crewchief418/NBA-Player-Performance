@@ -286,14 +286,13 @@ export default function Home() {
       <div className="results-tabs" role="tablist" aria-label="Model result views">
         <button className={resultsTab==="overview"?"results-tab active":"results-tab"} onClick={()=>setResultsTab("overview")}>Overview</button>
         <button className={resultsTab==="categories"?"results-tab active":"results-tab"} onClick={()=>setResultsTab("categories")}>Category accuracy</button>
-        <button className={resultsTab==="players"?"results-tab active":"results-tab"} onClick={()=>setResultsTab("players")}>Player grades <span>{model?.gradedDetails?.length ?? 0}</span></button>
+        <button className={resultsTab==="players"?"results-tab active":"results-tab"} onClick={()=>setResultsTab("players")}>Player grades</button>
         <button className={resultsTab==="methodology"?"results-tab active":"results-tab"} onClick={()=>setResultsTab("methodology")}>Methodology</button>
       </div>
 
       {resultsTab==="overview" && <div className="results-view">
         <div className="results-intro"><div><div className="kicker">MODEL HEALTH</div><h3>How are our forecasts doing?</h3><p>Start with the latest saved forecasts graded against completed NBA box scores.</p></div></div>
         <div className="results-stat-grid">
-          <div><span>PLAYER GRADES</span><strong>{(model?.gradedDetails?.length ?? 0).toLocaleString()}</strong><small>projection × stat comparisons</small></div>
           <div><span>PLAYERS GRADED</span><strong>{new Set((model?.gradedDetails ?? []).map(x=>x.full_name)).size.toLocaleString()}</strong><small>matched to saved forecasts</small></div>
           <div><span>PROP CATEGORIES</span><strong>{model?.savedForecasts?.length ?? 0}</strong><small>markets with actual results</small></div>
           <div><span>MODEL VERSION</span><strong>{model?.model?.version ?? "2.0.0"}</strong><small>current production baseline</small></div>
@@ -314,7 +313,7 @@ export default function Home() {
 
       {resultsTab==="players" && <div className="results-view">
         <div className="results-intro"><div><div className="kicker">INDIVIDUAL FORECASTS</div><h3>Player-by-player grading</h3><p>Every saved projection matched to an actual box score, with signed error for each stat.</p></div></div>
-        <div className="graded-controls"><input value={gradedSearch} onChange={e=>setGradedSearch(e.target.value)} placeholder="Search player or team…" aria-label="Search graded players"/><select value={gradedMarket} onChange={e=>setGradedMarket(e.target.value)} aria-label="Filter by prop category"><option value="all">All categories</option>{Array.from(new Set((model?.gradedDetails ?? []).map(x=>x.market_key))).sort().map(key=><option key={key} value={key}>{key.replaceAll("_"," ").toUpperCase()}</option>)}</select><span>{(model?.gradedDetails ?? []).filter(x=>(gradedMarket==="all"||x.market_key===gradedMarket)&&(!gradedSearch||[x.full_name,x.home_team,x.away_team].some(v=>v.toLowerCase().includes(gradedSearch.toLowerCase())))).length.toLocaleString()} results</span></div>
+        <div className="graded-controls"><input value={gradedSearch} onChange={e=>setGradedSearch(e.target.value)} placeholder="Search player or team…" aria-label="Search graded players"/><select value={gradedMarket} onChange={e=>setGradedMarket(e.target.value)} aria-label="Filter by prop category"><option value="all">All categories</option>{Array.from(new Set((model?.gradedDetails ?? []).map(x=>x.market_key))).sort().map(key=><option key={key} value={key}>{key.replaceAll("_"," ").toUpperCase()}</option>)}</select></div>
         {(model?.gradedDetails ?? []).length ? <div className="backtest-table-wrap player-grades-table"><table className="backtest-table"><thead><tr><th>GAME</th><th>PLAYER</th><th>STAT</th><th>PROJECTED</th><th>ACTUAL</th><th>ERROR</th></tr></thead><tbody>{model!.gradedDetails!.filter(item=>(gradedMarket==="all"||item.market_key===gradedMarket)&&(!gradedSearch||[item.full_name,item.home_team,item.away_team].some(v=>v.toLowerCase().includes(gradedSearch.toLowerCase())))).map(item=><tr key={item.projection_id}><td>{dateLabel(item.game_date,{month:"short",day:"numeric"})} {item.away_team}@{item.home_team}</td><td>{item.full_name}</td><td>{item.market_name || item.market_key}</td><td>{Number(item.projected_mean).toFixed(1)}</td><td>{Number(item.actual_value).toFixed(1)}</td><td className={Number(item.signed_error)>0?"negative-change":Number(item.signed_error)<0?"positive-change":""}>{Number(item.signed_error)>0?"+":""}{Number(item.signed_error).toFixed(1)}</td></tr>)}</tbody></table></div> : <p className="model-lab-empty">Individual player grades will appear after saved forecasts are matched to completed box scores.</p>}
         <p className="backtest-method">Positive error means the model projected too high; negative error means it projected too low.</p>
       </div>}
