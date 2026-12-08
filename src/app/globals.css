@@ -335,8 +335,8 @@
 .trend-chart svg{display:block;width:100%;height:auto;overflow:visible}
 .trend-axis{stroke:var(--line);stroke-width:1}
 .trend-gridline{stroke:var(--line);stroke-width:1;stroke-dasharray:4 5}
-.trend-line{fill:none;stroke:var(--accent);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
-.trend-point{fill:var(--accent);stroke:var(--panel);stroke-width:2}
+.trend-line{fill:none;stroke:var(--lime);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.trend-point{fill:var(--lime);stroke:var(--panel);stroke-width:2}
 .trend-axis-labels{display:flex;justify-content:space-between;color:var(--muted);font-size:9px;padding:5px 0 9px}
 .trend-summary-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
 .trend-summary-grid>div{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:11px}
