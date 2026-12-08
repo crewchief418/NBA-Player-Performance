@@ -100,7 +100,7 @@ export default function Home() {
   const [gradedTotal,setGradedTotal] = useState(0);
   const [gradeSummary,setGradeSummary] = useState<{count:number;mae:number;bias:number;adjustedMae:number;adjustedBias:number}|null>(null);
   const [gradesLoading,setGradesLoading] = useState(false);
-  const [trendMarket,setTrendMarket] = useState("points");
+  const [trendMarket,setTrendMarket] = useState("player_points");
   const [labMarket,setLabMarket] = useState("points");
   const [labAdjustment,setLabAdjustment] = useState(0);
   const [expandedGames,setExpandedGames] = useState<Record<number,boolean>>({});
