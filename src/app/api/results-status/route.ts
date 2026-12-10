@@ -21,6 +21,7 @@ export async function GET() {
         FROM projections p
         JOIN model_versions mv ON mv.id=p.model_version_id
         WHERE mv.model_key='courtside_player_performance'
+          AND p.model_version_id=(SELECT active_model_version_id FROM model_control WHERE model_key='courtside_player_performance')
       ),
       latest_forecasts AS (
         SELECT * FROM ranked_forecasts WHERE version_rank=1
