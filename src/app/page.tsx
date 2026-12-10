@@ -458,8 +458,8 @@ export default function Home() {
       {experiments?.promotionAssessment && <section className="lab-detail-panel">
         <div className="lab-detail-heading"><div><div className="lab-panel-kicker">STAGE 3 · AUTOMATIC PROMOTION GATE</div><h2>Candidate validation</h2><p>The strongest shared recent-form blend is selected on calibration data, then judged on untouched holdout dates.</p></div><span>{experiments.promotionAssessment.canPromote ? "READY" : "GUARDED"}</span></div>
         <div className="lab-metric-grid">
-          <div><span>CURRENT FORM WEIGHT</span><strong>{Math.round(Number(experiments.promotionAssessment.currentRecentFormWeight)*100)}%</strong></div>
-          <div><span>BEST CALIBRATION CANDIDATE</span><strong>{experiments.promotionAssessment.candidateRecentFormWeight == null ? "—" : Math.round(Number(experiments.promotionAssessment.candidateRecentFormWeight)*100)+"%"}</strong></div>
+          <div><span>CURRENT CONTEXTUAL WEIGHT</span><strong>{Math.round(Number(experiments.promotionAssessment.currentRecentFormWeight)*100)}%</strong></div>
+          <div><span>BEST CALIBRATION WEIGHT</span><strong>{experiments.promotionAssessment.candidateRecentFormWeight == null ? "—" : Math.round(Number(experiments.promotionAssessment.candidateRecentFormWeight)*100)+"%"}</strong></div>
           <div><span>HOLDOUT MAE CHANGE</span><strong className={Number(experiments.promotionAssessment.holdoutImprovementPct)>0?"positive-change":Number(experiments.promotionAssessment.holdoutImprovementPct)<0?"negative-change":""}>{experiments.promotionAssessment.holdoutImprovementPct == null ? "—" : (Number(experiments.promotionAssessment.holdoutImprovementPct)>0?"+":"")+experiments.promotionAssessment.holdoutImprovementPct+"%"}</strong></div>
           <div><span>INDEPENDENT CONFIRMATIONS</span><strong>0 / 2</strong></div>
         </div>
