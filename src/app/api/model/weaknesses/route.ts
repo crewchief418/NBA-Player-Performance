@@ -19,6 +19,7 @@ export async function GET() {
         JOIN prop_markets pm ON pm.id=p.market_id
         JOIN model_versions mv ON mv.id=p.model_version_id
         WHERE mv.model_key='courtside_player_performance'
+          AND p.model_version_id=(SELECT active_model_version_id FROM model_control WHERE model_key='courtside_player_performance')
           AND pg.prop_line_id IS NULL
           AND p.projected_mean IS NOT NULL AND pg.actual_value IS NOT NULL
         GROUP BY pm.market_key,pm.display_name
@@ -37,6 +38,7 @@ export async function GET() {
         JOIN prop_markets pm ON pm.id=p.market_id
         JOIN model_versions mv ON mv.id=p.model_version_id
         WHERE mv.model_key='courtside_player_performance'
+          AND p.model_version_id=(SELECT active_model_version_id FROM model_control WHERE model_key='courtside_player_performance')
           AND pg.prop_line_id IS NULL
           AND p.projected_mean IS NOT NULL AND pg.actual_value IS NOT NULL
         GROUP BY pl.id,pl.full_name,pm.market_key,pm.display_name
@@ -56,6 +58,7 @@ export async function GET() {
           JOIN prop_markets pm ON pm.id=p.market_id
           JOIN model_versions mv ON mv.id=p.model_version_id
           WHERE mv.model_key='courtside_player_performance'
+            AND p.model_version_id=(SELECT active_model_version_id FROM model_control WHERE model_key='courtside_player_performance')
             AND pg.prop_line_id IS NULL
             AND p.projected_mean IS NOT NULL AND pg.actual_value IS NOT NULL
           GROUP BY g.game_date,pm.market_key,pm.display_name
