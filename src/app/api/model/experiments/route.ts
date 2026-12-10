@@ -297,12 +297,16 @@ export async function GET() {
     // judge it on the untouched holdout. Do not promote from a single holdout.
     const weightRows = featureWeights.rows;
     const testedWeights = [...new Set(weightRows.map(row => Number(row.weight)))];
-    const statKeys = [...new Set(weightRows.map(row => String(row.stat)))];
-    const currentWeight = 0.20;
+    // Only score categories whose contextual component is actually used by the
+    // live projection SQL. Threes and steals intentionally remain at baseline.
+    const activeRows = weightRows.filter(row => Number(row.current_production_weight) > 0);
+    const statKeys = [...new Set(activeRows.map(row => String(row.stat)))];
+    const currentWeightFor = (stat: string) =>
+      Number(activeRows.find(row => String(row.stat) === stat)?.current_production_weight ?? 0);
     const metricFor = (weight: number, stat: string) =>
       weightRows.find(row => Number(row.weight) === weight && String(row.stat) === stat);
-    const aggregateFor = (weight: number, field: "calibration_mae" | "holdout_mae") => {
-      const selected = statKeys.map(stat => metricFor(weight, stat)).filter(Boolean);
+    const aggregateFor = (weight: number, field: "calibration_mae" | "holdout_mae", useLiveWeight = false) => {
+      const selected = statKeys.map(stat => metricFor(useLiveWeight ? currentWeightFor(stat) : weight, stat)).filter(Boolean);
       const countField = field === "calibration_mae" ? "calibration_count" : "holdout_count";
       const total = selected.reduce((sum, row) => sum + Number(row[countField] || 0), 0);
       return total ? selected.reduce((sum, row) => sum + Number(row[field] || 0) * Number(row[countField] || 0), 0) / total : null;
@@ -310,16 +314,16 @@ export async function GET() {
     const bestSharedWeight = testedWeights
       .map(weight => ({weight, calibrationMae:aggregateFor(weight,"calibration_mae")}))
       .filter(item => item.calibrationMae != null)
-      .sort((a,b) => Number(a.calibrationMae)-Number(b.calibrationMae) || Math.abs(a.weight-currentWeight)-Math.abs(b.weight-currentWeight))[0];
-    const baselineHoldoutMae = aggregateFor(currentWeight,"holdout_mae");
+      .sort((a,b) => Number(a.calibrationMae)-Number(b.calibrationMae) || Math.abs(a.weight-0.20)-Math.abs(b.weight-0.20))[0];
+    const baselineHoldoutMae = aggregateFor(0,"holdout_mae",true);
     const candidateHoldoutMae = bestSharedWeight ? aggregateFor(bestSharedWeight.weight,"holdout_mae") : null;
     const categoryChecks = bestSharedWeight ? statKeys.map(stat => {
-      const base = metricFor(currentWeight,stat);
+      const base = metricFor(currentWeightFor(stat),stat);
       const candidate = metricFor(bestSharedWeight.weight,stat);
       const sampleOk = Number(candidate?.holdout_count || 0) >= 100 && Number(candidate?.holdout_dates || 0) >= 3;
       const noRegression = Number(candidate?.holdout_mae) <= Number(base?.holdout_mae) * 1.05;
       const biasOk = Math.abs(Number(candidate?.holdout_bias || 0)) <= 2;
-      return {stat,sampleOk,noRegression,biasOk,baselineMae:base?.holdout_mae,candidateMae:candidate?.holdout_mae,bias:candidate?.holdout_bias};
+      return {stat,currentWeight:currentWeightFor(stat),sampleOk,noRegression,biasOk,baselineMae:base?.holdout_mae,candidateMae:candidate?.holdout_mae,bias:candidate?.holdout_bias};
     }) : [];
     const holdoutImprovementPct = baselineHoldoutMae && candidateHoldoutMae != null
       ? (100 * (baselineHoldoutMae - candidateHoldoutMae) / baselineHoldoutMae) : null;
@@ -327,10 +331,10 @@ export async function GET() {
       && categoryChecks.length === statKeys.length
       && categoryChecks.every(item => item.sampleOk && item.noRegression && item.biasOk)
       && Number(holdoutImprovementPct) >= 2
-      && Math.abs(bestSharedWeight.weight-currentWeight) > 0.0001;
+      && Math.abs(bestSharedWeight.weight-0.20) > 0.0001;
     const promotionAssessment = {
       status: firstHoldoutPass ? "awaiting_independent_confirmation" : "not_eligible",
-      currentRecentFormWeight: currentWeight,
+      currentRecentFormWeight: 0.20,
       candidateRecentFormWeight: bestSharedWeight?.weight ?? null,
       calibrationMae: bestSharedWeight?.calibrationMae ?? null,
       holdoutMae: candidateHoldoutMae,
