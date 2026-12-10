@@ -232,13 +232,11 @@ export async function GET(request:NextRequest) {
       `UPDATE model_control SET previous_model_version_id=active_model_version_id,
          active_model_version_id=$2,updated_at=now(),updated_by='automatic_promotion'
        WHERE model_key=$1`,[MODEL_KEY,newId]);
-    evaluation.event="automatic_promotion";
-    evaluation.promoted_version=newVersion;
-    evaluation.promoted_version_id=newId;
+    const promotionEvaluation={...evaluation,event:"automatic_promotion",promoted_version:newVersion,promoted_version_id:newId};
     await client.query(
       `INSERT INTO model_candidate_evaluations(model_key,baseline_version_id,candidate_config,evaluation,status)
        VALUES($1,$2,$3::jsonb,$4::jsonb,'promoted')`,
-      [MODEL_KEY,activeId,JSON.stringify(candidateConfig),JSON.stringify(evaluation)]);
+      [MODEL_KEY,activeId,JSON.stringify(candidateConfig),JSON.stringify(promotionEvaluation)]);
     await client.query("COMMIT");
     return json("promoted",{previous_version:control.version,active_version:newVersion,active_version_id:newId,evaluation});
   } catch(error) {
