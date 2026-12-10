@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
         JOIN games g ON g.id=p.game_id JOIN players pl ON pl.id=p.player_id
         JOIN teams ht ON ht.id=g.home_team_id JOIN teams at ON at.id=g.away_team_id
         JOIN prop_markets pm ON pm.id=p.market_id JOIN model_versions mv ON mv.id=p.model_version_id
-        WHERE mv.model_key='courtside_player_performance' AND pg.prop_line_id IS NULL
+        WHERE mv.model_key='courtside_player_performance' AND p.model_version_id=(SELECT active_model_version_id FROM model_control WHERE model_key='courtside_player_performance') AND pg.prop_line_id IS NULL
           AND ($1::text IS NULL OR pm.market_key=$1)
           AND ($2::text IS NULL OR pl.full_name ILIKE $2 OR ht.abbreviation ILIKE $2 OR at.abbreviation ILIKE $2)
         `,[marketParam,searchParam]),
@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
         JOIN games g ON g.id=p.game_id JOIN players pl ON pl.id=p.player_id
         JOIN teams ht ON ht.id=g.home_team_id JOIN teams at ON at.id=g.away_team_id
         JOIN prop_markets pm ON pm.id=p.market_id JOIN model_versions mv ON mv.id=p.model_version_id
-        WHERE mv.model_key='courtside_player_performance' AND pg.prop_line_id IS NULL
+        WHERE mv.model_key='courtside_player_performance' AND p.model_version_id=(SELECT active_model_version_id FROM model_control WHERE model_key='courtside_player_performance') AND pg.prop_line_id IS NULL
           AND ($1::text IS NULL OR pm.market_key=$1)
           AND ($2::text IS NULL OR pl.full_name ILIKE $2 OR ht.abbreviation ILIKE $2 OR at.abbreviation ILIKE $2)
         ORDER BY g.game_date DESC,pl.full_name,pm.market_key LIMIT $3 OFFSET $4
@@ -43,7 +43,7 @@ export async function GET(request: NextRequest) {
           coalesce(round(avg(p.projected_mean+$2-pg.actual_value)::numeric,2),0) adjusted_bias
         FROM prediction_grades pg JOIN projections p ON p.id=pg.projection_id
         JOIN prop_markets pm ON pm.id=p.market_id JOIN model_versions mv ON mv.id=p.model_version_id
-        WHERE mv.model_key='courtside_player_performance' AND pg.prop_line_id IS NULL
+        WHERE mv.model_key='courtside_player_performance' AND p.model_version_id=(SELECT active_model_version_id FROM model_control WHERE model_key='courtside_player_performance') AND pg.prop_line_id IS NULL
           AND ($1::text IS NULL OR pm.market_key=$1)
       `,[marketParam,adjustment])
     ]);
