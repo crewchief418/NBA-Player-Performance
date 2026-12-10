@@ -94,8 +94,8 @@ export async function GET(request:NextRequest) {
         if(shouldRollback) {
           const priorId=Number(control.previous_model_version_id);
           await client.query(
-            `UPDATE model_control SET active_model_version_id=$2,previous_model_version_id=$3,updated_at=now(),updated_by='automatic_rollback' WHERE model_key=$1`,
-            [MODEL_KEY,priorId,activeId]);
+            `UPDATE model_control SET active_model_version_id=$2,previous_model_version_id=NULL,updated_at=now(),updated_by='automatic_rollback' WHERE model_key=$1`,
+            [MODEL_KEY,priorId]);
           await client.query(
             `INSERT INTO model_candidate_evaluations(model_key,baseline_version_id,candidate_config,evaluation,status)
              VALUES($1,$2,$3::jsonb,$4::jsonb,'rolled_back')`,
