@@ -142,9 +142,14 @@ export async function GET() {
     `);
 
     const activeModelResult = await pool.query(
-      `SELECT version,config,created_at FROM model_versions
-       WHERE model_key='courtside_player_performance'
-       ORDER BY created_at DESC,id DESC LIMIT 1`
+      `SELECT mv.version,mv.config,mv.created_at FROM model_control c
+       JOIN model_versions mv ON mv.id=c.active_model_version_id
+       WHERE c.model_key='courtside_player_performance'
+       UNION ALL
+       SELECT mv.version,mv.config,mv.created_at FROM model_versions mv
+       WHERE mv.model_key='courtside_player_performance'
+         AND NOT EXISTS (SELECT 1 FROM model_control c WHERE c.model_key=mv.model_key)
+       ORDER BY created_at DESC LIMIT 1`
     );
     const activeModel = activeModelResult.rows[0] ?? {version:"2.0.0",config:{recent_window:8,minimum_sample:3,recency_decay:0.82,recent_form_weight:0.72}};
 
