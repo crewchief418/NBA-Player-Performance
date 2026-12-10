@@ -17,6 +17,7 @@ export async function GET() {
         JOIN model_versions mv ON mv.id=p.model_version_id
         WHERE mv.model_key='courtside_player_performance'
           AND pg.prop_line_id IS NULL
+          AND mv.version='2.0.0'
           AND p.projected_mean IS NOT NULL
           AND pg.actual_value IS NOT NULL
       ),
@@ -285,6 +286,7 @@ export async function GET() {
       JOIN model_versions mv ON mv.id=p.model_version_id
       WHERE mv.model_key='courtside_player_performance'
         AND pg.prop_line_id IS NULL
+        AND mv.version='2.0.0'
         AND p.projected_mean IS NOT NULL AND pg.actual_value IS NOT NULL
     `);
 
@@ -293,12 +295,11 @@ export async function GET() {
     const minimums = { calibrationDates:3, minimumDailyGrades:5, minimumTestDates:3, minimumTestGrades:100 };
     return NextResponse.json({
       baselineVersion:"2.0.0",
-      method:"Expanding and rolling walk-forward bias calibration. Each test date uses only earlier completed dates to calculate its adjustment. Adjustments are capped at ±3 stat units.",
+      method:"Expanding and rolling walk-forward bias calibration. Each test date uses only earlier completed dates to calculate its adjustment. Adjustments are capped at ±3 stat units. Historical component-weight tests reconstruct forecasts from pregame player, defense, pace, venue and rest history; 2025-26 is the calibration season and 2026-27 is the holdout season.",
       summary:summary.rows[0],
       minimums,
       candidates:rows,
       bestByCategory,
-      featureWeightCandidates:featureWeights.rows,
       bestFeatureWeights:featureWeights.rows.filter(row=>Number(row.calibration_rank)===1)
     },{headers:{"Cache-Control":"no-store"}});
   } catch(error) {
