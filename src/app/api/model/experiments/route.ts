@@ -17,7 +17,7 @@ export async function GET() {
         JOIN model_versions mv ON mv.id=p.model_version_id
         WHERE mv.model_key='courtside_player_performance'
           AND pg.prop_line_id IS NULL
-          AND mv.version='2.0.0'
+          AND p.model_version_id=(SELECT active_model_version_id FROM model_control WHERE model_key='courtside_player_performance')
           AND p.projected_mean IS NOT NULL
           AND pg.actual_value IS NOT NULL
       ),
@@ -286,10 +286,25 @@ export async function GET() {
       JOIN model_versions mv ON mv.id=p.model_version_id
       WHERE mv.model_key='courtside_player_performance'
         AND pg.prop_line_id IS NULL
-        AND mv.version='2.0.0'
+        AND p.model_version_id=(SELECT active_model_version_id FROM model_control WHERE model_key='courtside_player_performance')
         AND p.projected_mean IS NOT NULL AND pg.actual_value IS NOT NULL
     `);
 
+    const automationResult = await pool.query(`
+      SELECT c.active_model_version_id,active.version active_version,
+        c.previous_model_version_id,previous.version previous_version,
+        c.updated_at,c.updated_by,
+        COALESCE((SELECT json_agg(x ORDER BY x.created_at DESC) FROM (
+          SELECT id,status,created_at,evaluation,candidate_config
+          FROM model_candidate_evaluations
+          WHERE model_key='courtside_player_performance'
+          ORDER BY created_at DESC LIMIT 12
+        ) x),'[]'::json) history
+      FROM model_control c
+      JOIN model_versions active ON active.id=c.active_model_version_id
+      LEFT JOIN model_versions previous ON previous.id=c.previous_model_version_id
+      WHERE c.model_key='courtside_player_performance'
+    `);
     const rows = result.rows;
     const bestByCategory = rows.filter(row => Number(row.candidate_rank)===1);
 
@@ -349,7 +364,7 @@ export async function GET() {
     };
     const minimums = { calibrationDates:3, minimumDailyGrades:5, minimumTestDates:3, minimumTestGrades:100 };
     return NextResponse.json({
-      baselineVersion:"2.0.0",
+      baselineVersion:automationResult.rows[0]?.active_version ?? "2.0.0",
       method:"Expanding and rolling walk-forward bias calibration. Each test date uses only earlier completed dates to calculate its adjustment. Adjustments are capped at ±3 stat units. Historical component-weight tests reconstruct forecasts from pregame player, defense, pace, venue and rest history; 2025-26 is the calibration season and 2026-27 is the holdout season.",
       summary:summary.rows[0],
       minimums,
