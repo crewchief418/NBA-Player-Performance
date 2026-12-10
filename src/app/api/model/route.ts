@@ -141,6 +141,13 @@ export async function GET() {
       FROM all_stats GROUP BY stat ORDER BY CASE stat WHEN 'points' THEN 1 WHEN 'rebounds' THEN 2 WHEN 'assists' THEN 3 WHEN 'threes_made' THEN 4 WHEN 'steals' THEN 5 WHEN 'blocks' THEN 6 WHEN 'pra' THEN 7 WHEN 'pr' THEN 8 WHEN 'pa' THEN 9 ELSE 10 END
     `);
 
+    const activeModelResult = await pool.query(
+      `SELECT version,config,created_at FROM model_versions
+       WHERE model_key='courtside_player_performance'
+       ORDER BY created_at DESC,id DESC LIMIT 1`
+    );
+    const activeModel = activeModelResult.rows[0] ?? {version:"2.0.0",config:{recent_window:8,minimum_sample:3,recency_decay:0.82,recent_form_weight:0.72}};
+
     const coverage = await pool.query(`
       SELECT
         (SELECT count(*)::int FROM injury_reports WHERE report_date=CURRENT_DATE) injury_rows,
@@ -217,7 +224,7 @@ export async function GET() {
       GROUP BY g.game_date,pm.market_key ORDER BY g.game_date,pm.market_key
     `);
     return NextResponse.json({
-      model:{name:"COURTSIDE performance model",version:"2.0.0"},
+      model:{name:"COURTSIDE performance model",version:activeModel.version,config:activeModel.config,activatedAt:activeModel.created_at},
       backtest:{method:"Held-out walk-forward adjustment check from 2025-26 onward: minutes, venue, pace and opponent-defense adjustments are compared with the last-eight baseline using only pregame history.",metrics:result.rows},
       data:{...coverage.rows[0],injury_history_available:false},
       savedForecasts:gradedForecasts.rows,
