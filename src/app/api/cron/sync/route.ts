@@ -986,12 +986,12 @@ export async function GET(request: NextRequest) {
     `);
     await pool.query(`
       WITH latest_projections AS (
-        SELECT DISTINCT ON(p.game_id,p.player_id,p.market_id) p.*
+        SELECT DISTINCT ON(p.game_id,p.player_id,p.market_id,p.model_version_id) p.*
         FROM projections p
         JOIN games g ON g.id=p.game_id AND g.status='final'
         JOIN model_versions mv ON mv.id=p.model_version_id AND mv.model_key='courtside_player_performance'
         WHERE g.game_date>=CURRENT_DATE-INTERVAL '30 days'
-        ORDER BY p.game_id,p.player_id,p.market_id,p.generated_at DESC
+        ORDER BY p.game_id,p.player_id,p.market_id,p.model_version_id,p.generated_at DESC
       )
       INSERT INTO prediction_grades(projection_id,prop_line_id,result,actual_value,absolute_error,squared_error,graded_at)
       SELECT p.id,NULL,'graded',r.actual_value,abs(p.projected_mean-r.actual_value),
