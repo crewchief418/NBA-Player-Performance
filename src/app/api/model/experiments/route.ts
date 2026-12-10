@@ -301,7 +301,7 @@ export async function GET() {
       candidates:rows,
       bestByCategory,
       bestFeatureWeights:featureWeights.rows.filter(row=>Number(row.calibration_rank)===1)
-    },{headers:{"Cache-Control":"no-store"}});
+    },{headers:{"Cache-Control":"s-maxage=900, stale-while-revalidate=3600"}});
   } catch(error) {
     console.error("Automatic model experiments failed",error);
     return NextResponse.json({error:"Automatic model experiments are temporarily unavailable."},{status:503});
