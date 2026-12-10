@@ -107,12 +107,14 @@ export async function GET(request:NextRequest) {
           await client.query("COMMIT");
           return json("rolled_back",{active_version_id:priorId,previous_version_id:activeId,aggregate_regression_pct:Number(aggregateRegression.toFixed(2)),checks});
         }
-        if(eligible.length) {
+        const latestPostDate=postDates[postDates.length-1];
+        const priorMonitor=await client.query("SELECT id FROM model_candidate_evaluations WHERE model_key=$1 AND baseline_version_id=$2 AND evaluation->>'event'='post_promotion_monitor' AND evaluation->>'latest_post_date'=$3 ORDER BY created_at DESC LIMIT 1",[MODEL_KEY,activeId,latestPostDate]);
+        if(eligible.length && !priorMonitor.rowCount) {
           await client.query(
             `INSERT INTO model_candidate_evaluations(model_key,baseline_version_id,candidate_config,evaluation,status)
              VALUES($1,$2,$3::jsonb,$4::jsonb,'awaiting_confirmation')`,
             [MODEL_KEY,activeId,JSON.stringify(activeConfig),JSON.stringify({
-              event:"post_promotion_monitor",aggregate_regression_pct:Number(aggregateRegression.toFixed(2)),checks,
+              event:"post_promotion_monitor",latest_post_date:latestPostDate,aggregate_regression_pct:Number(aggregateRegression.toFixed(2)),checks,
               post_dates:postDates.slice(-5),baseline_dates:baseDates,rollback_triggered:false
             })]);
           await client.query("COMMIT");
