@@ -107,6 +107,172 @@ export async function GET() {
       ORDER BY market_key,candidate_rank,strategy
     `);
 
+    const featureWeights = await pool.query(`
+      
+            WITH history AS (
+              SELECT pgs.game_id,pgs.player_id,pgs.team_id,pgs.opponent_team_id,pgs.started,
+                pgs.minutes,pgs.points,pgs.rebounds,pgs.assists,pgs.threes_made,pgs.steals,pgs.blocks,
+                pgs.field_goals_attempted,pgs.free_throws_attempted,pgs.turnovers,
+                g.game_date,g.season,(pgs.team_id=g.home_team_id) is_home,
+                g.home_team_id,g.away_team_id
+              FROM player_game_stats pgs JOIN games g ON g.id=pgs.game_id
+              WHERE g.status='final' AND g.season_type='regular' AND g.season>=2022 AND pgs.minutes>0
+            ),
+            player_roll AS (
+              SELECT *,
+                count(*) OVER w sample_size,
+                avg(minutes) OVER w avg_minutes,
+                avg(minutes) OVER w3 last3_minutes,
+                avg(points) OVER w baseline_points,avg(rebounds) OVER w baseline_rebounds,
+                avg(assists) OVER w baseline_assists,avg(threes_made) OVER w baseline_threes,
+                avg(steals) OVER w baseline_steals,avg(blocks) OVER w baseline_blocks,
+                avg(points/nullif(minutes,0)*36) OVER w points_rate,
+                avg(rebounds/nullif(minutes,0)*36) OVER w rebounds_rate,
+                avg(assists/nullif(minutes,0)*36) OVER w assists_rate,
+                avg(threes_made/nullif(minutes,0)*36) OVER w threes_rate,
+                avg(steals/nullif(minutes,0)*36) OVER w steals_rate,
+                avg(blocks/nullif(minutes,0)*36) OVER w blocks_rate,
+                avg(started::int) OVER w starter_rate,
+                avg(points/nullif(minutes,0)*36) FILTER(WHERE is_home) OVER w home_points_rate,
+                avg(points/nullif(minutes,0)*36) FILTER(WHERE NOT is_home) OVER w away_points_rate,
+                avg(rebounds/nullif(minutes,0)*36) FILTER(WHERE is_home) OVER w home_rebounds_rate,
+                avg(rebounds/nullif(minutes,0)*36) FILTER(WHERE NOT is_home) OVER w away_rebounds_rate,
+                avg(assists/nullif(minutes,0)*36) FILTER(WHERE is_home) OVER w home_assists_rate,
+                avg(assists/nullif(minutes,0)*36) FILTER(WHERE NOT is_home) OVER w away_assists_rate,
+                avg(threes_made/nullif(minutes,0)*36) FILTER(WHERE is_home) OVER w home_threes_rate,
+                avg(threes_made/nullif(minutes,0)*36) FILTER(WHERE NOT is_home) OVER w away_threes_rate,
+                avg(steals/nullif(minutes,0)*36) FILTER(WHERE is_home) OVER w home_steals_rate,
+                avg(steals/nullif(minutes,0)*36) FILTER(WHERE NOT is_home) OVER w away_steals_rate,
+                avg(blocks/nullif(minutes,0)*36) FILTER(WHERE is_home) OVER w home_blocks_rate,
+                avg(blocks/nullif(minutes,0)*36) FILTER(WHERE NOT is_home) OVER w away_blocks_rate,
+                lag(game_date) OVER(PARTITION BY player_id ORDER BY game_date,game_id) previous_game_date
+              FROM history
+              WINDOW w AS(PARTITION BY player_id ORDER BY game_date,game_id ROWS BETWEEN 8 PRECEDING AND 1 PRECEDING),
+                     w3 AS(PARTITION BY player_id ORDER BY game_date,game_id ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING)
+            ),
+            team_game AS (
+              SELECT g.id game_id,g.game_date,pgs.opponent_team_id defense_team_id,
+                sum(pgs.points) points_allowed,sum(pgs.rebounds) rebounds_allowed,
+                sum(pgs.assists) assists_allowed,sum(pgs.threes_made) threes_allowed,
+                sum(pgs.steals) steals_allowed,sum(pgs.blocks) blocks_allowed
+              FROM player_game_stats pgs JOIN games g ON g.id=pgs.game_id
+              WHERE g.status='final' AND g.season_type='regular' AND g.season>=2022
+              GROUP BY g.id,g.game_date,pgs.opponent_team_id
+            ),
+            defense_roll AS (
+              SELECT *,avg(points_allowed) OVER w p_def_avg,avg(rebounds_allowed) OVER w r_def_avg,
+                avg(assists_allowed) OVER w a_def_avg,avg(threes_allowed) OVER w t_def_avg,
+                avg(steals_allowed) OVER w s_def_avg,avg(blocks_allowed) OVER w b_def_avg
+              FROM team_game
+              WINDOW w AS(PARTITION BY defense_team_id ORDER BY game_date,game_id ROWS BETWEEN 8 PRECEDING AND 1 PRECEDING)
+            ),
+            league_defense AS (
+              SELECT avg(points_allowed) p,avg(rebounds_allowed) r,avg(assists_allowed) a,
+                avg(threes_allowed) t,avg(steals_allowed) s,avg(blocks_allowed) b FROM team_game
+            ),
+            team_pace AS (
+              SELECT g.id game_id,g.game_date,pgs.team_id,
+                sum(coalesce(pgs.field_goals_attempted,0)+0.44*coalesce(pgs.free_throws_attempted,0)+coalesce(pgs.turnovers,0)) possessions
+              FROM player_game_stats pgs JOIN games g ON g.id=pgs.game_id
+              WHERE g.status='final' AND g.season_type='regular' AND g.season>=2022
+              GROUP BY g.id,g.game_date,pgs.team_id
+            ),
+            pace_roll AS (
+              SELECT *,avg(possessions) OVER(PARTITION BY team_id ORDER BY game_date,game_id ROWS BETWEEN 8 PRECEDING AND 1 PRECEDING) pace_avg
+              FROM team_pace
+            ),
+            league_pace AS(SELECT avg(possessions) pace FROM team_pace),
+            scored AS (
+              SELECT h.*,
+                greatest(6,least(40,avg_minutes+greatest(-3,least(3,(last3_minutes-avg_minutes)*0.25))
+                  +CASE WHEN starter_rate>=0.60 THEN 0.5 ELSE 0 END
+                  +CASE WHEN avg_minutes>=36 THEN -0.6 ELSE 0 END
+                  +CASE WHEN h.game_date-h.previous_game_date<=1 THEN -1.2 ELSE 0 END)) expected_minutes,
+                greatest(0.88,least(1.12,1+0.45*(coalesce(d.p_def_avg,ld.p)/nullif(ld.p,0)-1))) p_def,
+                greatest(0.88,least(1.12,1+0.45*(coalesce(d.r_def_avg,ld.r)/nullif(ld.r,0)-1))) r_def,
+                greatest(0.88,least(1.12,1+0.45*(coalesce(d.a_def_avg,ld.a)/nullif(ld.a,0)-1))) a_def,
+                greatest(0.88,least(1.12,1+0.45*(coalesce(d.t_def_avg,ld.t)/nullif(ld.t,0)-1))) t_def,
+                greatest(0.88,least(1.12,1+0.45*(coalesce(d.s_def_avg,ld.s)/nullif(ld.s,0)-1))) s_def,
+                greatest(0.88,least(1.12,1+0.45*(coalesce(d.b_def_avg,ld.b)/nullif(ld.b,0)-1))) b_def,
+                greatest(0.94,least(1.06,((coalesce(ph.pace_avg,lp.pace)+coalesce(pa.pace_avg,lp.pace))/2)/nullif(lp.pace,0))) pace_factor,
+                CASE WHEN is_home AND home_points_rate IS NOT NULL AND points_rate>0 THEN greatest(0.90,least(1.10,0.5+0.5*home_points_rate/points_rate))
+                     WHEN NOT is_home AND away_points_rate IS NOT NULL AND points_rate>0 THEN greatest(0.90,least(1.10,0.5+0.5*away_points_rate/points_rate)) ELSE 1 END p_venue,
+                CASE WHEN is_home AND home_rebounds_rate IS NOT NULL AND rebounds_rate>0 THEN greatest(0.90,least(1.10,0.5+0.5*home_rebounds_rate/rebounds_rate))
+                     WHEN NOT is_home AND away_rebounds_rate IS NOT NULL AND rebounds_rate>0 THEN greatest(0.90,least(1.10,0.5+0.5*away_rebounds_rate/rebounds_rate)) ELSE 1 END r_venue,
+                CASE WHEN is_home AND home_assists_rate IS NOT NULL AND assists_rate>0 THEN greatest(0.90,least(1.10,0.5+0.5*home_assists_rate/assists_rate))
+                     WHEN NOT is_home AND away_assists_rate IS NOT NULL AND assists_rate>0 THEN greatest(0.90,least(1.10,0.5+0.5*away_assists_rate/assists_rate)) ELSE 1 END a_venue,
+                CASE WHEN is_home AND home_threes_rate IS NOT NULL AND threes_rate>0 THEN greatest(0.90,least(1.10,0.5+0.5*home_threes_rate/threes_rate))
+                     WHEN NOT is_home AND away_threes_rate IS NOT NULL AND threes_rate>0 THEN greatest(0.90,least(1.10,0.5+0.5*away_threes_rate/threes_rate)) ELSE 1 END t_venue,
+                CASE WHEN is_home AND home_steals_rate IS NOT NULL AND steals_rate>0 THEN greatest(0.90,least(1.10,0.5+0.5*home_steals_rate/steals_rate))
+                     WHEN NOT is_home AND away_steals_rate IS NOT NULL AND steals_rate>0 THEN greatest(0.90,least(1.10,0.5+0.5*away_steals_rate/steals_rate)) ELSE 1 END s_venue,
+                CASE WHEN is_home AND home_blocks_rate IS NOT NULL AND blocks_rate>0 THEN greatest(0.90,least(1.10,0.5+0.5*home_blocks_rate/blocks_rate))
+                     WHEN NOT is_home AND away_blocks_rate IS NOT NULL AND blocks_rate>0 THEN greatest(0.90,least(1.10,0.5+0.5*away_blocks_rate/blocks_rate)) ELSE 1 END b_venue
+              FROM player_roll h
+              LEFT JOIN defense_roll d ON d.game_id=h.game_id AND d.defense_team_id=h.opponent_team_id
+              LEFT JOIN pace_roll ph ON ph.game_id=h.game_id AND ph.team_id=h.team_id
+              LEFT JOIN pace_roll pa ON pa.game_id=h.game_id AND pa.team_id=h.opponent_team_id
+              CROSS JOIN league_defense ld CROSS JOIN league_pace lp
+              WHERE h.sample_size>=3
+            ),
+            predictions AS (
+              SELECT *,
+                points_rate*expected_minutes/36*p_def*p_venue*pace_factor pred_points,
+                rebounds_rate*expected_minutes/36*r_def*r_venue*pace_factor pred_rebounds,
+                assists_rate*expected_minutes/36*a_def*a_venue*pace_factor pred_assists,
+                threes_rate*expected_minutes/36*t_def*t_venue*pace_factor pred_threes,
+                steals_rate*expected_minutes/36*s_def*s_venue*pace_factor pred_steals,
+                blocks_rate*expected_minutes/36*b_def*b_venue*pace_factor pred_blocks
+              FROM scored WHERE season>=2026
+            ),
+            all_stats AS (
+              SELECT season,'points' stat,points actual,baseline_points baseline,pred_points prediction FROM predictions
+              UNION ALL SELECT season,'rebounds',rebounds,baseline_rebounds,pred_rebounds FROM predictions
+              UNION ALL SELECT season,'assists',assists,baseline_assists,pred_assists FROM predictions
+              UNION ALL SELECT season,'threes_made',threes_made,baseline_threes,pred_threes FROM predictions
+              UNION ALL SELECT season,'steals',steals,baseline_steals,pred_steals FROM predictions
+              UNION ALL SELECT season,'blocks',blocks,baseline_blocks,pred_blocks FROM predictions
+              UNION ALL SELECT season,'pra',points+rebounds+assists,baseline_points+baseline_rebounds+baseline_assists,pred_points+pred_rebounds+pred_assists FROM predictions
+              UNION ALL SELECT season,'pr',points+rebounds,baseline_points+baseline_rebounds,pred_points+pred_rebounds FROM predictions
+              UNION ALL SELECT season,'pa',points+assists,baseline_points+baseline_assists,pred_points+pred_assists FROM predictions
+              UNION ALL SELECT season,'ra',rebounds+assists,baseline_rebounds+baseline_assists,pred_rebounds+pred_assists FROM predictions
+            )
+            ,weights AS (
+              SELECT unnest(ARRAY[0.00,0.10,0.20,0.30,0.40,0.50,0.75,1.00]::numeric[]) weight
+            ),
+            candidate_rows AS (
+              SELECT a.stat,a.season,a.actual,a.baseline,w.weight,
+                ((1-w.weight)*a.baseline+w.weight*a.prediction) tested_prediction
+              FROM all_stats a CROSS JOIN weights w
+            ),
+            metrics AS (
+              SELECT stat,weight,
+                count(*) FILTER(WHERE season=2026)::int calibration_count,
+                count(DISTINCT game_date) FILTER(WHERE season=2026)::int calibration_dates,
+                count(*) FILTER(WHERE season=2027)::int holdout_count,
+                count(DISTINCT game_date) FILTER(WHERE season=2027)::int holdout_dates,
+                round(avg(abs(actual-baseline)) FILTER(WHERE season=2026)::numeric,3) calibration_baseline_mae,
+                round(avg(abs(actual-tested_prediction)) FILTER(WHERE season=2026)::numeric,3) calibration_mae,
+                round(avg(abs(actual-baseline)) FILTER(WHERE season=2027)::numeric,3) holdout_baseline_mae,
+                round(avg(abs(actual-tested_prediction)) FILTER(WHERE season=2027)::numeric,3) holdout_mae,
+                round(avg(tested_prediction-actual) FILTER(WHERE season=2027)::numeric,3) holdout_bias,
+                round((100*(avg(abs(actual-baseline)) FILTER(WHERE season=2027)-avg(abs(actual-tested_prediction)) FILTER(WHERE season=2027))/nullif(avg(abs(actual-baseline)) FILTER(WHERE season=2027),0))::numeric,2) holdout_improvement_pct
+              FROM candidate_rows
+              GROUP BY stat,weight
+            ),
+            ranked AS (
+              SELECT m.*,
+                CASE WHEN stat IN ('threes_made','steals') THEN 0.00 ELSE 0.20 END current_production_weight,
+                row_number() OVER(PARTITION BY stat ORDER BY calibration_mae ASC,
+                  abs(weight-CASE WHEN stat IN ('threes_made','steals') THEN 0.00 ELSE 0.20 END) ASC) calibration_rank
+              FROM metrics m
+            )
+            SELECT stat,weight,current_production_weight,calibration_count,calibration_dates,
+              holdout_count,holdout_dates,calibration_baseline_mae,calibration_mae,
+              holdout_baseline_mae,holdout_mae,holdout_bias,holdout_improvement_pct,calibration_rank
+            FROM ranked
+            ORDER BY stat,calibration_rank
+    `);
+
     const summary = await pool.query(`
       SELECT count(*)::int graded_count,
         count(DISTINCT g.game_date)::int game_dates,
@@ -131,7 +297,9 @@ export async function GET() {
       summary:summary.rows[0],
       minimums,
       candidates:rows,
-      bestByCategory
+      bestByCategory,
+      featureWeightCandidates:featureWeights.rows,
+      bestFeatureWeights:featureWeights.rows.filter(row=>Number(row.calibration_rank)===1)
     },{headers:{"Cache-Control":"no-store"}});
   } catch(error) {
     console.error("Automatic model experiments failed",error);
