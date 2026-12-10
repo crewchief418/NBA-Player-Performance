@@ -158,7 +158,7 @@ export async function GET() {
         (SELECT count(*)::int FROM injury_reports WHERE report_date=CURRENT_DATE) injury_rows,
         (SELECT count(DISTINCT player_id)::int FROM injury_reports WHERE report_date=CURRENT_DATE) injured_players,
         (SELECT count(*)::int FROM players WHERE metadata->>'depth_chart_rank' IS NOT NULL) depth_chart_players,
-        (SELECT count(*)::int FROM projections p JOIN model_versions m ON m.id=p.model_version_id WHERE m.model_key='courtside_player_performance') saved_projection_rows
+        (SELECT count(*)::int FROM projections p JOIN model_versions m ON m.id=p.model_version_id WHERE m.model_key='courtside_player_performance' AND p.model_version_id=(SELECT active_model_version_id FROM model_control WHERE model_key='courtside_player_performance')) saved_projection_rows
     `);
     const gradedForecasts = await pool.query(`
       SELECT pm.market_key,count(*)::int sample_size,
@@ -168,7 +168,7 @@ export async function GET() {
       JOIN projections p ON p.id=pg.projection_id
       JOIN prop_markets pm ON pm.id=p.market_id
       JOIN model_versions mv ON mv.id=p.model_version_id
-      WHERE mv.model_key='courtside_player_performance' AND pg.prop_line_id IS NULL
+      WHERE mv.model_key='courtside_player_performance' AND p.model_version_id=(SELECT active_model_version_id FROM model_control WHERE model_key='courtside_player_performance') AND pg.prop_line_id IS NULL
       GROUP BY pm.market_key ORDER BY pm.market_key
     `);
     const multiSlateValidation = await pool.query(`
@@ -181,6 +181,7 @@ export async function GET() {
         JOIN prop_markets pm ON pm.id=p.market_id
         JOIN model_versions mv ON mv.id=p.model_version_id
         WHERE mv.model_key='courtside_player_performance'
+          AND p.model_version_id=(SELECT active_model_version_id FROM model_control WHERE model_key='courtside_player_performance')
           AND pg.prop_line_id IS NULL
           AND p.projected_mean IS NOT NULL AND pg.actual_value IS NOT NULL
       ),
@@ -225,7 +226,7 @@ export async function GET() {
       JOIN games g ON g.id=p.game_id
       JOIN prop_markets pm ON pm.id=p.market_id
       JOIN model_versions mv ON mv.id=p.model_version_id
-      WHERE mv.model_key='courtside_player_performance' AND pg.prop_line_id IS NULL
+      WHERE mv.model_key='courtside_player_performance' AND p.model_version_id=(SELECT active_model_version_id FROM model_control WHERE model_key='courtside_player_performance') AND pg.prop_line_id IS NULL
       GROUP BY g.game_date,pm.market_key ORDER BY g.game_date,pm.market_key
     `);
     return NextResponse.json({
