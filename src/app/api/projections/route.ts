@@ -10,20 +10,34 @@ const markets = [
 ] as const;
 
 const MODEL_KEY = "courtside_player_performance";
-const MODEL_VERSION = "2.0.0";
+const FALLBACK_CONFIG = {
+  recent_window: 8, minimum_sample: 3, recency_decay: 0.82, recent_form_weight: 0.72,
+  features: ["minutes","weighted_form","season_blend","starter_role","opponent_defense","pace","home_away","rest","workload","injury_availability","teammate_absences"]
+};
 
 export async function GET() {
   try {
-    const model = await pool.query(
-      `INSERT INTO model_versions(model_key,version,description,config)
-       VALUES($1,$2,$3,$4::jsonb)
-       ON CONFLICT(model_key,version) DO UPDATE SET description=EXCLUDED.description,config=EXCLUDED.config
-       RETURNING id`,
-      [MODEL_KEY, MODEL_VERSION,
-       "Minutes-first, recency-weighted player performance model with opponent defense, pace, venue, rest and current injury context.",
-       JSON.stringify({recent_window:8,minimum_sample:3,recency_decay:0.82,features:["minutes","weighted_form","season_blend","starter_role","opponent_defense","pace","home_away","rest","workload","injury_availability","teammate_absences"]})]
+    const activeResult = await pool.query(
+      `SELECT id,version,config FROM model_versions WHERE model_key=$1 ORDER BY created_at DESC,id DESC LIMIT 1`,
+      [MODEL_KEY]
     );
-    const modelVersionId = Number(model.rows[0].id);
+    let active = activeResult.rows[0];
+    if (!active) {
+      const created = await pool.query(
+        `INSERT INTO model_versions(model_key,version,description,config)
+         VALUES($1,'2.0.0',$2,$3::jsonb) RETURNING id,version,config`,
+        [MODEL_KEY,"Minutes-first, recency-weighted player performance model with opponent defense, pace, venue, rest and current injury context.",JSON.stringify(FALLBACK_CONFIG)]
+      );
+      active = created.rows[0];
+    }
+    const config = active.config ?? FALLBACK_CONFIG;
+    const recentWindow = Math.max(3,Math.min(20,Math.trunc(Number(config.recent_window) || 8)));
+    const minimumSample = Math.max(3,Math.min(recentWindow,Math.trunc(Number(config.minimum_sample) || 3)));
+    const recencyDecay = Math.max(0.5,Math.min(0.99,Number(config.recency_decay) || 0.82));
+    const recentFormWeight = Math.max(0,Math.min(1,config.recent_form_weight == null ? 0.72 : Number(config.recent_form_weight)));
+    const seasonBlendWeight = 1 - recentFormWeight;
+    const modelVersion = String(active.version);
+    const modelVersionId = Number(active.id);
 
     const result = await pool.query(`
       WITH latest_games AS (
@@ -71,32 +85,32 @@ export async function GET() {
       ),
       player_avgs AS (
         SELECT player_id,
-          count(*) FILTER(WHERE rn<=8)::int sample_size,
-          avg(minutes) FILTER(WHERE rn<=8) recent_minutes,
+          count(*) FILTER(WHERE rn<=${recentWindow})::int sample_size,
+          avg(minutes) FILTER(WHERE rn<=${recentWindow}) recent_minutes,
           avg(minutes) FILTER(WHERE rn<=3) last3_minutes,
           avg(minutes) FILTER(WHERE season=2027) season_minutes,
-          avg(started::int) FILTER(WHERE rn<=8) starter_rate,
+          avg(started::int) FILTER(WHERE rn<=${recentWindow}) starter_rate,
           max(game_date) FILTER(WHERE rn=1) last_game_date,
-          avg(points) FILTER(WHERE rn<=8) baseline_points,
-          avg(rebounds) FILTER(WHERE rn<=8) baseline_rebounds,
-          avg(assists) FILTER(WHERE rn<=8) baseline_assists,
-          avg(threes_made) FILTER(WHERE rn<=8) baseline_threes,
-          avg(steals) FILTER(WHERE rn<=8) baseline_steals,
-          avg(blocks) FILTER(WHERE rn<=8) baseline_blocks,
+          avg(points) FILTER(WHERE rn<=${recentWindow}) baseline_points,
+          avg(rebounds) FILTER(WHERE rn<=${recentWindow}) baseline_rebounds,
+          avg(assists) FILTER(WHERE rn<=${recentWindow}) baseline_assists,
+          avg(threes_made) FILTER(WHERE rn<=${recentWindow}) baseline_threes,
+          avg(steals) FILTER(WHERE rn<=${recentWindow}) baseline_steals,
+          avg(blocks) FILTER(WHERE rn<=${recentWindow}) baseline_blocks,
           count(*) FILTER(WHERE rn<=20 AND is_home)::int home_sample,
           count(*) FILTER(WHERE rn<=20 AND NOT is_home)::int away_sample,
-          sum(power(0.82,rn-1)*points/nullif(minutes,0)*36) FILTER(WHERE rn<=8)
-            / nullif(sum(power(0.82,rn-1)) FILTER(WHERE rn<=8),0) points_rate,
-          sum(power(0.82,rn-1)*rebounds/nullif(minutes,0)*36) FILTER(WHERE rn<=8)
-            / nullif(sum(power(0.82,rn-1)) FILTER(WHERE rn<=8),0) rebounds_rate,
-          sum(power(0.82,rn-1)*assists/nullif(minutes,0)*36) FILTER(WHERE rn<=8)
-            / nullif(sum(power(0.82,rn-1)) FILTER(WHERE rn<=8),0) assists_rate,
-          sum(power(0.82,rn-1)*threes_made/nullif(minutes,0)*36) FILTER(WHERE rn<=8)
-            / nullif(sum(power(0.82,rn-1)) FILTER(WHERE rn<=8),0) threes_rate,
-          sum(power(0.82,rn-1)*steals/nullif(minutes,0)*36) FILTER(WHERE rn<=8)
-            / nullif(sum(power(0.82,rn-1)) FILTER(WHERE rn<=8),0) steals_rate,
-          sum(power(0.82,rn-1)*blocks/nullif(minutes,0)*36) FILTER(WHERE rn<=8)
-            / nullif(sum(power(0.82,rn-1)) FILTER(WHERE rn<=8),0) blocks_rate,
+          sum(power(${recencyDecay},rn-1)*points/nullif(minutes,0)*36) FILTER(WHERE rn<=${recentWindow})
+            / nullif(sum(power(${recencyDecay},rn-1)) FILTER(WHERE rn<=${recentWindow}),0) points_rate,
+          sum(power(${recencyDecay},rn-1)*rebounds/nullif(minutes,0)*36) FILTER(WHERE rn<=${recentWindow})
+            / nullif(sum(power(${recencyDecay},rn-1)) FILTER(WHERE rn<=${recentWindow}),0) rebounds_rate,
+          sum(power(${recencyDecay},rn-1)*assists/nullif(minutes,0)*36) FILTER(WHERE rn<=${recentWindow})
+            / nullif(sum(power(${recencyDecay},rn-1)) FILTER(WHERE rn<=${recentWindow}),0) assists_rate,
+          sum(power(${recencyDecay},rn-1)*threes_made/nullif(minutes,0)*36) FILTER(WHERE rn<=${recentWindow})
+            / nullif(sum(power(${recencyDecay},rn-1)) FILTER(WHERE rn<=${recentWindow}),0) threes_rate,
+          sum(power(${recencyDecay},rn-1)*steals/nullif(minutes,0)*36) FILTER(WHERE rn<=${recentWindow})
+            / nullif(sum(power(${recencyDecay},rn-1)) FILTER(WHERE rn<=${recentWindow}),0) steals_rate,
+          sum(power(${recencyDecay},rn-1)*blocks/nullif(minutes,0)*36) FILTER(WHERE rn<=${recentWindow})
+            / nullif(sum(power(${recencyDecay},rn-1)) FILTER(WHERE rn<=${recentWindow}),0) blocks_rate,
           avg(points/nullif(minutes,0)*36) FILTER(WHERE rn<=20 AND is_home) home_points_rate,
           avg(points/nullif(minutes,0)*36) FILTER(WHERE rn<=20 AND NOT is_home) away_points_rate,
           avg(rebounds/nullif(minutes,0)*36) FILTER(WHERE rn<=20 AND is_home) home_rebounds_rate,
@@ -115,16 +129,16 @@ export async function GET() {
           avg(threes_made/nullif(minutes,0)*36) FILTER(WHERE season=2027) season_threes_rate,
           avg(steals/nullif(minutes,0)*36) FILTER(WHERE season=2027) season_steals_rate,
           avg(blocks/nullif(minutes,0)*36) FILTER(WHERE season=2027) season_blocks_rate
-        FROM history GROUP BY player_id HAVING count(*) FILTER(WHERE rn<=8)>=3
+        FROM history GROUP BY player_id HAVING count(*) FILTER(WHERE rn<=${recentWindow})>=${minimumSample}
       ),
       rates AS (
         SELECT a.*,
-          coalesce(0.72*points_rate+0.28*season_points_rate,points_rate) p_rate,
-          coalesce(0.72*rebounds_rate+0.28*season_rebounds_rate,rebounds_rate) r_rate,
-          coalesce(0.72*assists_rate+0.28*season_assists_rate,assists_rate) a_rate,
-          coalesce(0.72*threes_rate+0.28*season_threes_rate,threes_rate) t_rate,
-          coalesce(0.72*steals_rate+0.28*season_steals_rate,steals_rate) s_rate,
-          coalesce(0.72*blocks_rate+0.28*season_blocks_rate,blocks_rate) b_rate
+          coalesce(${recentFormWeight}*points_rate+${seasonBlendWeight}*season_points_rate,points_rate) p_rate,
+          coalesce(${recentFormWeight}*rebounds_rate+${seasonBlendWeight}*season_rebounds_rate,rebounds_rate) r_rate,
+          coalesce(${recentFormWeight}*assists_rate+${seasonBlendWeight}*season_assists_rate,assists_rate) a_rate,
+          coalesce(${recentFormWeight}*threes_rate+${seasonBlendWeight}*season_threes_rate,threes_rate) t_rate,
+          coalesce(${recentFormWeight}*steals_rate+${seasonBlendWeight}*season_steals_rate,steals_rate) s_rate,
+          coalesce(${recentFormWeight}*blocks_rate+${seasonBlendWeight}*season_blocks_rate,blocks_rate) b_rate
         FROM player_avgs a
       ),
       team_game_allowed AS (
@@ -145,7 +159,7 @@ export async function GET() {
           avg(points_allowed) points_allowed,avg(rebounds_allowed) rebounds_allowed,
           avg(assists_allowed) assists_allowed,avg(threes_allowed) threes_allowed,
           avg(steals_allowed) steals_allowed,avg(blocks_allowed) blocks_allowed
-        FROM defense_ranked WHERE rn<=8 GROUP BY defense_team_id
+        FROM defense_ranked WHERE rn<=${recentWindow} GROUP BY defense_team_id
       ),
       league_defense AS (
         SELECT avg(points_allowed) points_allowed,avg(rebounds_allowed) rebounds_allowed,
@@ -165,7 +179,7 @@ export async function GET() {
         FROM team_game_pace
       ),
       pace_avg AS (
-        SELECT team_id,avg(possessions) possessions FROM pace_ranked WHERE rn<=8 GROUP BY team_id
+        SELECT team_id,avg(possessions) possessions FROM pace_ranked WHERE rn<=${recentWindow} GROUP BY team_id
       ),
       league_pace AS (SELECT avg(possessions) possessions FROM team_game_pace),
       injury_latest AS (
@@ -325,7 +339,7 @@ export async function GET() {
       );
       savedProjectionRows = saveResult.rowCount ?? 0;
     }
-    return NextResponse.json({projections:result.rows,markets,model:{version:MODEL_VERSION,computed:snapshotRows.length,saved:savedProjectionRows}});
+    return NextResponse.json({projections:result.rows,markets,model:{version:modelVersion,config:{recent_window:recentWindow,minimum_sample:minimumSample,recency_decay:recencyDecay,recent_form_weight:recentFormWeight},computed:snapshotRows.length,saved:savedProjectionRows}});
   } catch (error) {
     console.error("Projection query failed",error);
     return NextResponse.json({projections:[],markets,error:"Projection data is not ready yet."},{status:503});
