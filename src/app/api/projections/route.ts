@@ -18,7 +18,7 @@ const FALLBACK_CONFIG = {
 export async function GET() {
   try {
     const activeResult = await pool.query(
-      `SELECT id,version,config FROM model_versions WHERE model_key=$1 ORDER BY created_at DESC,id DESC LIMIT 1`,
+      `SELECT mv.id,mv.version,mv.config FROM model_control mc JOIN model_versions mv ON mv.id=mc.active_model_version_id WHERE mc.model_key=$1 UNION ALL SELECT mv.id,mv.version,mv.config FROM model_versions mv WHERE mv.model_key=$1 AND NOT EXISTS (SELECT 1 FROM model_control mc WHERE mc.model_key=$1) ORDER BY id DESC LIMIT 1`,
       [MODEL_KEY]
     );
     let active = activeResult.rows[0];
