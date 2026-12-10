@@ -225,16 +225,16 @@ export async function GET() {
               FROM scored WHERE season>=2026
             ),
             all_stats AS (
-              SELECT season,'points' stat,points actual,baseline_points baseline,pred_points prediction FROM predictions
-              UNION ALL SELECT season,'rebounds',rebounds,baseline_rebounds,pred_rebounds FROM predictions
-              UNION ALL SELECT season,'assists',assists,baseline_assists,pred_assists FROM predictions
-              UNION ALL SELECT season,'threes_made',threes_made,baseline_threes,pred_threes FROM predictions
-              UNION ALL SELECT season,'steals',steals,baseline_steals,pred_steals FROM predictions
-              UNION ALL SELECT season,'blocks',blocks,baseline_blocks,pred_blocks FROM predictions
-              UNION ALL SELECT season,'pra',points+rebounds+assists,baseline_points+baseline_rebounds+baseline_assists,pred_points+pred_rebounds+pred_assists FROM predictions
-              UNION ALL SELECT season,'pr',points+rebounds,baseline_points+baseline_rebounds,pred_points+pred_rebounds FROM predictions
-              UNION ALL SELECT season,'pa',points+assists,baseline_points+baseline_assists,pred_points+pred_assists FROM predictions
-              UNION ALL SELECT season,'ra',rebounds+assists,baseline_rebounds+baseline_assists,pred_rebounds+pred_assists FROM predictions
+              SELECT season,game_date,'points' stat,points actual,baseline_points baseline,pred_points prediction FROM predictions
+              UNION ALL SELECT season,game_date,'rebounds',rebounds,baseline_rebounds,pred_rebounds FROM predictions
+              UNION ALL SELECT season,game_date,'assists',assists,baseline_assists,pred_assists FROM predictions
+              UNION ALL SELECT season,game_date,'threes_made',threes_made,baseline_threes,pred_threes FROM predictions
+              UNION ALL SELECT season,game_date,'steals',steals,baseline_steals,pred_steals FROM predictions
+              UNION ALL SELECT season,game_date,'blocks',blocks,baseline_blocks,pred_blocks FROM predictions
+              UNION ALL SELECT season,game_date,'pra',points+rebounds+assists,baseline_points+baseline_rebounds+baseline_assists,pred_points+pred_rebounds+pred_assists FROM predictions
+              UNION ALL SELECT season,game_date,'pr',points+rebounds,baseline_points+baseline_rebounds,pred_points+pred_rebounds FROM predictions
+              UNION ALL SELECT season,game_date,'pa',points+assists,baseline_points+baseline_assists,pred_points+pred_assists FROM predictions
+              UNION ALL SELECT season,game_date,'ra',rebounds+assists,baseline_rebounds+baseline_assists,pred_rebounds+pred_assists FROM predictions
             )
             ,weights AS (
               SELECT unnest(ARRAY[0.00,0.10,0.20,0.30,0.40,0.50,0.75,1.00]::numeric[]) weight
