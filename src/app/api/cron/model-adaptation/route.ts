@@ -11,7 +11,7 @@ const MAX_ADJUSTMENT = 2;
 const MAX_CATEGORY_REGRESSION_PCT = 5;
 const MIN_AGGREGATE_IMPROVEMENT_PCT = 2;
 
-type Grade = { market_key:string; game_date:string; projected:number; actual:number };
+type Grade = { market_key:string; game_date:string; projected:number; actual:number; baseline_projected?:number };
 type Metric = { count:number; dates:number; mae:number; bias:number };
 
 function mean(values:number[]) { return values.length ? values.reduce((a,b)=>a+b,0)/values.length : 0; }
@@ -56,24 +56,26 @@ export async function GET(request:NextRequest) {
     // requires five complete dates and broad, material degradation—not one bad slate.
     if(promotionMeta && control.previous_model_version_id) {
       const post=await client.query(
-        `SELECT pm.market_key,g.game_date,p.projected_mean::float8 projected,pg.actual_value::float8 actual
-         FROM prediction_grades pg JOIN projections p ON p.id=pg.projection_id
-         JOIN games g ON g.id=p.game_id JOIN prop_markets pm ON pm.id=p.market_id
-         WHERE p.model_version_id=$1 AND pg.prop_line_id IS NULL
-           AND pg.actual_value IS NOT NULL AND g.game_date > ($2::timestamptz AT TIME ZONE 'America/Denver')::date
-         ORDER BY g.game_date`,[activeId,promotionMeta.promoted_at]);
-      const baseline=await client.query<Grade>(
-        `SELECT pm.market_key,g.game_date,p.projected_mean::float8 projected,pg.actual_value::float8 actual
-         FROM prediction_grades pg JOIN projections p ON p.id=pg.projection_id
-         JOIN games g ON g.id=p.game_id JOIN prop_markets pm ON pm.id=p.market_id
-         WHERE p.model_version_id=$1 AND pg.prop_line_id IS NULL AND pg.actual_value IS NOT NULL
-         ORDER BY g.game_date DESC`,[Number(control.previous_model_version_id)]);
-      const postDates=[...new Set(post.rows.map(r=>String(r.game_date).slice(0,10)))].sort();
-      const baseDates=[...new Set(baseline.rows.map(r=>String(r.game_date).slice(0,10)))].sort().slice(-5);
+        `SELECT pm.market_key,g.game_date,active.projected_mean::float8 projected,
+           baseline.projected_mean::float8 baseline_projected,pg.actual_value::float8 actual
+         FROM prediction_grades pg JOIN projections active ON active.id=pg.projection_id
+         JOIN games g ON g.id=active.game_id JOIN prop_markets pm ON pm.id=active.market_id
+         JOIN projections baseline ON baseline.game_id=active.game_id
+           AND baseline.player_id=active.player_id AND baseline.market_id=active.market_id
+           AND baseline.model_version_id=$2
+         JOIN prediction_grades bg ON bg.projection_id=baseline.id
+           AND bg.prop_line_id IS NULL AND bg.actual_value=pg.actual_value
+         WHERE active.model_version_id=$1 AND pg.prop_line_id IS NULL
+           AND pg.actual_value IS NOT NULL
+           AND g.game_date > ($3::timestamptz AT TIME ZONE 'America/Denver')::date
+         ORDER BY g.game_date,pm.market_key`,
+        [activeId,Number(control.previous_model_version_id),promotionMeta.promoted_at]);
+      const postDates=[...new Set(post.rows.map((r:any)=>String(r.game_date).slice(0,10)))].sort();
+      const baseDates=postDates;
       if(postDates.length>=5 && baseDates.length>=5) {
-        const postWindow=new Set(postDates.slice(-5)), baseWindow=new Set(baseDates);
+        const postWindow=new Set(postDates.slice(-5));
         const postRows=post.rows.filter(r=>postWindow.has(String(r.game_date).slice(0,10)));
-        const baseRows=baseline.rows.filter(r=>baseWindow.has(String(r.game_date).slice(0,10)));
+        const baseRows=postRows.map((r:any)=>({...r,projected:Number(r.baseline_projected)}));
         const categories=[...new Set(postRows.map(r=>r.market_key))];
         const checks=categories.map(market=>{
           const p=metric(postRows.filter(r=>r.market_key===market));
