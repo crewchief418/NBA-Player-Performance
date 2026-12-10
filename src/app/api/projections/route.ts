@@ -301,12 +301,34 @@ export async function GET() {
       ORDER BY game_date,scheduled_start,full_name LIMIT 1200
     `);
 
+    const marketBiasAdjustments = config.market_bias_adjustments && typeof config.market_bias_adjustments === "object"
+      ? config.market_bias_adjustments as Record<string,number> : {};
+    const statMarketKeys: Record<string,string> = {
+      points:"player_points",rebounds:"player_rebounds",assists:"player_assists",threes_made:"player_threes",
+      steals:"player_steals",blocks:"player_blocks",pra:"player_points_rebounds_assists",
+      pr:"player_points_rebounds",pa:"player_points_assists",ra:"player_rebounds_assists"
+    };
+    const adjustedRows = result.rows.map((row:any) => {
+      const adjusted = {...row};
+      const applied:Record<string,number> = {};
+      for (const [stat,marketKey] of Object.entries(statMarketKeys)) {
+        const offset = Number(marketBiasAdjustments[marketKey] ?? 0);
+        if (!Number.isFinite(offset) || offset === 0) continue;
+        adjusted[stat] = Math.max(0,Math.round((Number(adjusted[stat]) + offset)*10)/10);
+        applied[marketKey] = offset;
+      }
+      const snapshot = adjusted.feature_snapshot && typeof adjusted.feature_snapshot === "object"
+        ? adjusted.feature_snapshot : {};
+      adjusted.feature_snapshot = {...snapshot,market_bias_adjustments:applied};
+      return adjusted;
+    });
+
     // Save every forecast as a reproducible model snapshot. Repeated refreshes in the same minute update it.
     const marketRows = await pool.query("SELECT id,market_key FROM prop_markets WHERE active=true");
     const marketKeyByStat: Record<string,string> = {points:"player_points",rebounds:"player_rebounds",assists:"player_assists",threes_made:"player_threes",steals:"player_steals",blocks:"player_blocks",pra:"player_points_rebounds_assists",pr:"player_points_rebounds",pa:"player_points_assists",ra:"player_rebounds_assists"};
     const marketIds = new Map<string,number>(marketRows.rows.map((r:any)=>[String(r.market_key),Number(r.id)]));
     const snapshotRows: any[] = [];
-    for (const p of result.rows) {
+    for (const p of adjustedRows) {
       const values: Record<string,number> = {
         points:Number(p.points),rebounds:Number(p.rebounds),assists:Number(p.assists),
         threes_made:Number(p.threes_made),steals:Number(p.steals),blocks:Number(p.blocks),
@@ -339,7 +361,7 @@ export async function GET() {
       );
       savedProjectionRows = saveResult.rowCount ?? 0;
     }
-    return NextResponse.json({projections:result.rows,markets,model:{version:modelVersion,config:{recent_window:recentWindow,minimum_sample:minimumSample,recency_decay:recencyDecay,recent_form_weight:recentFormWeight},computed:snapshotRows.length,saved:savedProjectionRows}});
+    return NextResponse.json({projections:adjustedRows,markets,model:{version:modelVersion,config:{recent_window:recentWindow,minimum_sample:minimumSample,recency_decay:recencyDecay,recent_form_weight:recentFormWeight,market_bias_adjustments:marketBiasAdjustments},computed:snapshotRows.length,saved:savedProjectionRows}});
   } catch (error) {
     console.error("Projection query failed",error);
     return NextResponse.json({projections:[],markets,error:"Projection data is not ready yet."},{status:503});
