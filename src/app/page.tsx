@@ -1,4 +1,5 @@
-type WeaknessData = { categories:Array<{market_key:string;display_name:string;sample_count:number;game_dates:number;mae:string;bias:string;error_spread:string}>; players:Array<{full_name:string;market_key:string;display_name:string;sample_count:number;game_dates:number;mae:string;bias:string}>; dates:Array<{game_date:string;market_key:string;display_name:string;sample_count:number;mae:string;bias:string;category_avg_mae:string;is_outlier:boolean}>; rules:{playerMinimumGrades:number;playerMinimumDates:number;dateOutlierMinimumGrades:number;dateOutlierRule:string} };\n"use client";
+type WeaknessData = { categories:Array<{market_key:string;display_name:string;sample_count:number;game_dates:number;mae:string;bias:string;error_spread:string}>; players:Array<{full_name:string;market_key:string;display_name:string;sample_count:number;game_dates:number;mae:string;bias:string}>; dates:Array<{game_date:string;market_key:string;display_name:string;sample_count:number;mae:string;bias:string;category_avg_mae:string;is_outlier:boolean}>; rules:{playerMinimumGrades:number;playerMinimumDates:number;dateOutlierMinimumGrades:number;dateOutlierRule:string} };
+"use client";
 
 import { useEffect, useMemo, useState } from "react";
 
@@ -84,7 +85,10 @@ function PlayerCard({player}:{player:Projection}) {
 
 export default function Home() {
   const [status,setStatus] = useState<Status | null>(null);
-  const [model,setModel] = useState<ModelDiagnostics | null>(null);\n  const [weaknesses,setWeaknesses] = useState<WeaknessData | null>(null);\n  const [weaknessesLoading,setWeaknessesLoading] = useState(false);\n  const [weaknessesError,setWeaknessesError] = useState("");
+  const [model,setModel] = useState<ModelDiagnostics | null>(null);
+  const [weaknesses,setWeaknesses] = useState<WeaknessData | null>(null);
+  const [weaknessesLoading,setWeaknessesLoading] = useState(false);
+  const [weaknessesError,setWeaknessesError] = useState("");
   const [rows,setRows] = useState<Projection[]>([]);
   const [loading,setLoading] = useState(true);
   const [search,setSearch] = useState("");
@@ -176,7 +180,8 @@ export default function Home() {
   const trendPlot = useMemo(()=>{const values=trendRows.map(x=>Number(x.mae)).filter(Number.isFinite);if(!values.length)return [];const min=Math.min(...values),max=Math.max(...values),range=max-min||1;return trendRows.map((row,index)=>({x:24+(index/Math.max(1,trendRows.length-1))*672,y:170-((Number(row.mae)-min)/range)*138,mae:Number(row.mae),bias:Number(row.bias),date:row.game_date}));},[trendRows]);
   useEffect(()=>{if(model?.savedForecasts?.length && !model.savedForecasts.some(x=>x.market_key===trendMarket))setTrendMarket(model.savedForecasts[0].market_key);},[model,trendMarket]);
   useEffect(()=>{if((activePage!=="results"||resultsTab!=="players") && activePage!=="lab")return;let cancelled=false;const load=async()=>{setGradesLoading(true);try{const params=new URLSearchParams({page:String(gradedPage),pageSize:"100",market:activePage==="lab"?labMarket:gradedMarket,search:activePage==="results"?gradedSearch:"",adjustment:String(labAdjustment)});const response=await fetch("/api/model/player-grades?"+params.toString());if(!response.ok)throw new Error("Unable to load player grades");const data=await response.json();if(!cancelled){setGradedRows(data.rows??[]);setGradedTotal(data.total??0);setGradeSummary(data.summary??null);}}catch{if(!cancelled){setGradedRows([]);setGradedTotal(0);setGradeSummary(null);}}finally{if(!cancelled)setGradesLoading(false);}};load();return()=>{cancelled=true;};},[activePage,resultsTab,gradedPage,gradedSearch,gradedMarket,labMarket,labAdjustment]);
-  useEffect(()=>{setGradedPage(1);},[gradedSearch,gradedMarket,labMarket,activePage,resultsTab]);\n  useEffect(()=>{if(activePage!=="results"||resultsTab!=="categories")return;let cancelled=false;setWeaknessesLoading(true);setWeaknessesError("");fetch("/api/model/weaknesses").then(r=>{if(!r.ok)throw new Error("Unable to analyze model weaknesses");return r.json();}).then(data=>{if(!cancelled)setWeaknesses(data);}).catch(error=>{if(!cancelled)setWeaknessesError(error instanceof Error?error.message:"Weakness analysis unavailable");}).finally(()=>{if(!cancelled)setWeaknessesLoading(false);});return()=>{cancelled=true;};},[activePage,resultsTab]);
+  useEffect(()=>{setGradedPage(1);},[gradedSearch,gradedMarket,labMarket,activePage,resultsTab]);
+  useEffect(()=>{if(activePage!=="results"||resultsTab!=="categories")return;let cancelled=false;setWeaknessesLoading(true);setWeaknessesError("");fetch("/api/model/weaknesses").then(r=>{if(!r.ok)throw new Error("Unable to analyze model weaknesses");return r.json();}).then(data=>{if(!cancelled)setWeaknesses(data);}).catch(error=>{if(!cancelled)setWeaknessesError(error instanceof Error?error.message:"Weakness analysis unavailable");}).finally(()=>{if(!cancelled)setWeaknessesLoading(false);});return()=>{cancelled=true;};},[activePage,resultsTab]);
 
 
   const navigate = (page:"dashboard"|"projections"|"results"|"lab") => { setActivePage(page); setMobileMenuOpen(false); window.scrollTo({top:0,behavior:"smooth"}); };
