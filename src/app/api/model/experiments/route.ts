@@ -240,7 +240,7 @@ export async function GET() {
               SELECT unnest(ARRAY[0.00,0.10,0.20,0.30,0.40,0.50,0.75,1.00]::numeric[]) weight
             ),
             candidate_rows AS (
-              SELECT a.stat,a.season,a.actual,a.baseline,w.weight,
+              SELECT a.stat,a.season,a.game_date,a.actual,a.baseline,w.weight,
                 ((1-w.weight)*a.baseline+w.weight*a.prediction) tested_prediction
               FROM all_stats a CROSS JOIN weights w
             ),
