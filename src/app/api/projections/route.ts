@@ -38,6 +38,14 @@ export async function GET() {
     const seasonBlendWeight = 1 - recentFormWeight;
     const modelVersion = String(active.version);
     const modelVersionId = Number(active.id);
+    const previousControl = await pool.query(
+      `SELECT c.previous_model_version_id,mv.config
+       FROM model_control c LEFT JOIN model_versions mv ON mv.id=c.previous_model_version_id
+       WHERE c.model_key=$1`,[MODEL_KEY]
+    );
+    const previousModelVersionId = previousControl.rows[0]?.previous_model_version_id
+      ? Number(previousControl.rows[0].previous_model_version_id) : null;
+    const previousConfig = previousControl.rows[0]?.config ?? {};
 
     const result = await pool.query(`
       WITH latest_games AS (
@@ -323,12 +331,41 @@ export async function GET() {
       return adjusted;
     });
 
-    // Save every forecast as a reproducible model snapshot. Repeated refreshes in the same minute update it.
+    // Keep a paired shadow forecast from the previous model version while an
+    // automatically promoted candidate is being monitored. Both versions use
+    // the same current player/game inputs; only their learned market offsets differ.
+    const previousBiasAdjustments = previousConfig.market_bias_adjustments && typeof previousConfig.market_bias_adjustments === "object"
+      ? previousConfig.market_bias_adjustments as Record<string,number> : {};
+    const shadowRows = previousModelVersionId && config.auto_promotion
+      ? result.rows.map((row:any) => {
+          const shadow = {...row};
+          const applied:Record<string,number> = {};
+          for (const [stat,marketKey] of Object.entries({
+            points:"player_points",rebounds:"player_rebounds",assists:"player_assists",threes_made:"player_threes",
+            steals:"player_steals",blocks:"player_blocks",pra:"player_points_rebounds_assists",
+            pr:"player_points_rebounds",pa:"player_points_assists",ra:"player_rebounds_assists"
+          })) {
+            const offset=Number(previousBiasAdjustments[marketKey] ?? 0);
+            if(Number.isFinite(offset)&&offset!==0) {
+              shadow[stat]=Math.max(0,Math.round((Number(shadow[stat])+offset)*10)/10);
+              applied[marketKey]=offset;
+            }
+          }
+          shadow.feature_snapshot={...(shadow.feature_snapshot??{}),shadow_baseline_for_version:previousModelVersionId,market_bias_adjustments:applied};
+          return shadow;
+        })
+      : [];
+    // Save every forecast as a reproducible model snapshot. The previous version
+    // is stored as a shadow baseline so rollback decisions compare matched games.
     const marketRows = await pool.query("SELECT id,market_key FROM prop_markets WHERE active=true");
     const marketKeyByStat: Record<string,string> = {points:"player_points",rebounds:"player_rebounds",assists:"player_assists",threes_made:"player_threes",steals:"player_steals",blocks:"player_blocks",pra:"player_points_rebounds_assists",pr:"player_points_rebounds",pa:"player_points_assists",ra:"player_rebounds_assists"};
     const marketIds = new Map<string,number>(marketRows.rows.map((r:any)=>[String(r.market_key),Number(r.id)]));
     const snapshotRows: any[] = [];
-    for (const p of adjustedRows) {
+    const rowsToSave = [
+      ...adjustedRows.map((p:any)=>({...p,forecastModelVersionId:modelVersionId})),
+      ...shadowRows.map((p:any)=>({...p,forecastModelVersionId:previousModelVersionId}))
+    ];
+    for (const p of rowsToSave) {
       const values: Record<string,number> = {
         points:Number(p.points),rebounds:Number(p.rebounds),assists:Number(p.assists),
         threes_made:Number(p.threes_made),steals:Number(p.steals),blocks:Number(p.blocks),
@@ -337,7 +374,7 @@ export async function GET() {
       for (const [key] of markets) {
         const marketId=marketIds.get(marketKeyByStat[key] ?? key);
         if (marketId) snapshotRows.push({
-          game_id:p.game_id,player_id:p.player_id,market_id:marketId,model_version_id:modelVersionId,
+          game_id:p.game_id,player_id:p.player_id,market_id:marketId,model_version_id:p.forecastModelVersionId,
           projected_mean:values[key],expected_minutes:Number(p.avg_minutes),
           feature_snapshot:p.feature_snapshot
         });
@@ -361,7 +398,7 @@ export async function GET() {
       );
       savedProjectionRows = saveResult.rowCount ?? 0;
     }
-    return NextResponse.json({projections:adjustedRows,markets,model:{version:modelVersion,config:{recent_window:recentWindow,minimum_sample:minimumSample,recency_decay:recencyDecay,recent_form_weight:recentFormWeight,market_bias_adjustments:marketBiasAdjustments},computed:snapshotRows.length,saved:savedProjectionRows}});
+    return NextResponse.json({projections:adjustedRows,markets,model:{version:modelVersion,config:{recent_window:recentWindow,minimum_sample:minimumSample,recency_decay:recencyDecay,recent_form_weight:recentFormWeight,market_bias_adjustments:marketBiasAdjustments},computed:snapshotRows.length,saved:savedProjectionRows,shadow_baseline_rows:shadowRows.length}});
   } catch (error) {
     console.error("Projection query failed",error);
     return NextResponse.json({projections:[],markets,error:"Projection data is not ready yet."},{status:503});
