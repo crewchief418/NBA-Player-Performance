@@ -55,7 +55,7 @@ export async function GET(request:NextRequest) {
     // A promoted candidate is monitored on new, post-promotion grades. Rollback
     // requires five complete dates and broad, material degradation—not one bad slate.
     if(promotionMeta && control.previous_model_version_id) {
-      const post=await client.query<Grade>(
+      const post=await client.query(
         `SELECT pm.market_key,g.game_date,p.projected_mean::float8 projected,pg.actual_value::float8 actual
          FROM prediction_grades pg JOIN projections p ON p.id=pg.projection_id
          JOIN games g ON g.id=p.game_id JOIN prop_markets pm ON pm.id=p.market_id
@@ -128,7 +128,7 @@ export async function GET(request:NextRequest) {
        WHERE p.model_version_id=$1 AND pg.prop_line_id IS NULL
          AND pg.actual_value IS NOT NULL AND p.projected_mean IS NOT NULL
        ORDER BY g.game_date,p.id`,[activeId]);
-    const grades=gradeResult.rows.filter(r=>Number.isFinite(r.projected)&&Number.isFinite(r.actual));
+    const grades:Grade[]=gradeResult.rows.filter((r:any)=>Number.isFinite(Number(r.projected))&&Number.isFinite(Number(r.actual))).map((r:any)=>({...r,projected:Number(r.projected),actual:Number(r.actual)}));
     const dates=[...new Set(grades.map(r=>String(r.game_date).slice(0,10)))].sort();
     if(dates.length<15) {
       await client.query("COMMIT");
@@ -185,7 +185,7 @@ export async function GET(request:NextRequest) {
     const enoughCalibration=markets.every(m=>calibrationChecks.find(x=>x.market_key===m)?.training_count>=MIN_GRADES)
       && calibrationChecks.every(x=>x.calibration.count>=MIN_GRADES && x.calibration.dates>=3);
     const aggregate=(rows:Grade[],adjustments:Record<string,number>)=>{
-      const base=metric(rows), candidate=metric(rows,0);
+      const base=metric(rows);
       const adjustedMae=mean(rows.map(r=>Math.abs(r.projected+(adjustments[r.market_key]??0)-r.actual)));
       return {count:rows.length,baselineMae:base.mae,candidateMae:adjustedMae,
         improvementPct:base.mae>0?100*(base.mae-adjustedMae)/base.mae:0};
